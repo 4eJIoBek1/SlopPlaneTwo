@@ -127,7 +127,9 @@ public class DefaultTileHandle implements ITileHandle {
                 if (timestampBytes == null) { //timestamp wasn't present in the db, meaning the tile doesn't exist
                     return null;
                 } else { //the tile exists
-                    return TileSnapshot.of(this.pos, DefaultTileStorage.readTimestampFromNullableByteArray(timestampBytes), tileBytes);
+                    TileSnapshot snap = TileSnapshot.of(this.pos, DefaultTileStorage.readTimestampFromNullableByteArray(timestampBytes), tileBytes);
+                    this.storage.occupancyIndex.record(this.pos, snap.timestamp(), !snap.isEmpty());
+                    return snap;
                 }
             }
 
@@ -193,10 +195,12 @@ public class DefaultTileHandle implements ITileHandle {
                 if (sizeTimestamp < 0) { //timestamp wasn't present in the db, meaning the tile doesn't exist
                     return null;
                 } else { //the tile exists
-                    return TileSnapshot.of(
+                    TileSnapshot snap = TileSnapshot.of(
                             this.pos,
                             DefaultTileStorage.readTimestampFromDirectMemory(buffer + bufferTimestampOffset, sizeTimestamp),
                             buffer + bufferTileOffset, sizeTile);
+                    this.storage.occupancyIndex.record(this.pos, snap.timestamp(), !snap.isEmpty());
+                    return snap;
                 }
             } finally {
                 PUnsafe.freeMemory(buffer);
@@ -266,8 +270,9 @@ public class DefaultTileHandle implements ITileHandle {
             final long bufferDirtyTimestampOffset = bufferTimestampOffset + bufferTimestampSize;
             final int bufferDirtyTimestampSize = LONG_SIZE;
 
+            final boolean tileEmpty = tile.isEmpty();
             final long bufferTileOffset = bufferDirtyTimestampOffset + bufferDirtyTimestampSize;
-            final int bufferTileSize = toIntExact(Tile.CODEC.maxSize());
+            final int bufferTileSize = tileEmpty ? 0 : toIntExact(Tile.CODEC.maxSize());
 
             final long bufferSize = bufferTileOffset + bufferTileSize;
 
@@ -356,12 +361,13 @@ public class DefaultTileHandle implements ITileHandle {
                     //temporarily allocate fake direct ByteBuffers with no contents and point them to the corresponding regions of the real buffer
                     Recycler<ByteBuffer> byteBufferRecycler = DirectBufferHackery.byteRecycler();
                     ByteBuffer keyBuffer = DirectBufferHackery.reset(byteBufferRecycler.allocate(), buffer + bufferKeyOffset, bufferKeySize);
-                    ByteBuffer tileBuffer = DirectBufferHackery.reset(byteBufferRecycler.allocate(), buffer + bufferTileOffset, bufferTileSize);
 
-                    if (tile.isEmpty()) { //the tile is empty, so it has no contents for us to bother keeping around
+                    if (tileEmpty) { //the tile is empty, so it has no contents for us to bother keeping around
                         //actually delete tile data from db
                         access.delete(this.storage.columnData, keyBuffer);
                     } else { //the tile isn't empty
+                        ByteBuffer tileBuffer = DirectBufferHackery.reset(byteBufferRecycler.allocate(), buffer + bufferTileOffset, bufferTileSize);
+
                         //actually encode tile
                         try (DataOut out = DataOut.wrap(tileBuffer)) {
                             Tile.CODEC.store(tile, out);
@@ -372,10 +378,11 @@ public class DefaultTileHandle implements ITileHandle {
 
                         //actually put tile data into db
                         access.put(this.storage.columnData, keyBuffer, tileBuffer);
+
+                        byteBufferRecycler.release(tileBuffer);
                     }
 
                     //release ByteBuffers again
-                    byteBufferRecycler.release(tileBuffer);
                     byteBufferRecycler.release(keyBuffer);
                 }
 
@@ -386,6 +393,7 @@ public class DefaultTileHandle implements ITileHandle {
         });
 
         if (result) { //the tile was modified, notify the listeners
+            this.storage.occupancyIndex.record(this.pos, metadata.timestamp(), !tile.isEmpty());
             this.storage.listeners.forEach(listener -> listener.tilesChanged(Stream.of(this.pos)));
         }
         return result;

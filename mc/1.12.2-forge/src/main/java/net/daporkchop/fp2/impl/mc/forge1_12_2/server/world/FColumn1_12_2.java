@@ -25,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 import net.daporkchop.fp2.core.server.world.FColumn;
 import net.daporkchop.lib.math.vector.Vec2i;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 /**
  * @author DaPorkchop_
@@ -42,5 +43,18 @@ public class FColumn1_12_2 implements FColumn {
     @Override
     public boolean isFullyPopulated() {
         return this.chunk.isTerrainPopulated() && (this.chunk.getWorld().provider.hasSkyLight() || this.chunk.isLightPopulated());
+    }
+
+    @Override
+    public int nonEmptySectionMask() {
+        ExtendedBlockStorage[] sections = this.chunk.getBlockStorageArray();
+        int mask = 0;
+        for (int y = 0; y < sections.length && y < 32; y++) {
+            ExtendedBlockStorage section = sections[y];
+            if (section != Chunk.NULL_BLOCK_STORAGE && !section.isEmpty()) {
+                mask |= 1 << y;
+            }
+        }
+        return mask;
     }
 }

@@ -32,6 +32,7 @@ import net.daporkchop.fp2.core.engine.TilePos;
 import net.daporkchop.fp2.core.engine.tile.ITileHandle;
 import net.daporkchop.fp2.core.engine.tile.ITileMetadata;
 import net.daporkchop.fp2.core.engine.tile.ITileSnapshot;
+import net.daporkchop.fp2.core.engine.server.storage.TileOccupancyIndex;
 import net.daporkchop.fp2.core.server.world.ExactFBlockLevelHolder;
 import net.daporkchop.lib.common.pool.recycler.Recycler;
 import net.daporkchop.fp2.core.util.threading.scheduler.Scheduler;
@@ -44,6 +45,7 @@ import net.daporkchop.lib.primitive.list.array.LongArrayList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -254,17 +256,58 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
                 .filter(this.provider.coordLimits()::contains)
                 .collect(Collectors.toList());
 
-        //wait for all source tiles to be generated
-        this.scheduler.scatterGather(uniqueValidSourcePositions.stream().map(state.stage()::taskForPosition).collect(Collectors.toList()));
+        TileOccupancyIndex occupancy = this.provider.storage().occupancyIndex();
+
+        //wait for all uninitialized source tiles to be generated (on UPDATE, gather all valid sources)
+        List<TilePos> sourcesToGather;
+        if (state.stage() == TaskStage.LOAD && occupancy != null) {
+            sourcesToGather = new ArrayList<>(uniqueValidSourcePositions.size());
+            for (int i = 0, len = uniqueValidSourcePositions.size(); i < len; i++) {
+                TilePos srcPos = uniqueValidSourcePositions.get(i);
+                if (!occupancy.isInitialized(srcPos)) {
+                    sourcesToGather.add(srcPos);
+                }
+            }
+        } else {
+            sourcesToGather = uniqueValidSourcePositions;
+        }
+        if (!sourcesToGather.isEmpty()) {
+            this.scheduler.scatterGather(sourcesToGather.stream().map(state.stage()::taskForPosition).collect(Collectors.toList()));
+        }
 
         if (state.considerExit()) {
             return;
         }
 
-        //snapshot all tiles
-        Map<TilePos, ITileSnapshot> snapshotsByPosition = this.provider.storage().multiSnapshot(uniqueValidSourcePositions).stream()
-                .filter(Objects::nonNull)
-                .collect(Collectors.toMap(ITileSnapshot::pos, Function.identity(), (a, b) -> a));
+        //skip known-empty children when fetching snapshots from storage
+        int sourceCount = uniqueValidSourcePositions.size();
+        long[] sourceSnapTimestamps = new long[sourceCount];
+        List<TilePos> sourcesToSnapshot = new ArrayList<>(sourceCount);
+        for (int i = 0; i < sourceCount; i++) {
+            TilePos childPos = uniqueValidSourcePositions.get(i);
+            TileOccupancyIndex.Entry entry = occupancy != null ? occupancy.get(childPos) : null;
+            if (entry != null && entry.isEmpty()) {
+                sourceSnapTimestamps[i] = entry.timestamp;
+            } else {
+                sourceSnapTimestamps[i] = ITileMetadata.TIMESTAMP_BLANK;
+                sourcesToSnapshot.add(childPos);
+            }
+        }
+
+        Map<TilePos, ITileSnapshot> snapshotsByPosition;
+        if (sourcesToSnapshot.isEmpty()) {
+            snapshotsByPosition = Collections.emptyMap();
+        } else {
+            snapshotsByPosition = this.provider.storage().multiSnapshot(sourcesToSnapshot).stream()
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toMap(ITileSnapshot::pos, Function.identity(), (a, b) -> a));
+            for (int i = 0; i < sourceCount; i++) {
+                ITileSnapshot snap = snapshotsByPosition.get(uniqueValidSourcePositions.get(i));
+                if (snap != null) {
+                    sourceSnapTimestamps[i] = snap.timestamp();
+                }
+            }
+        }
 
         if (state.considerExit()) {
             return;
@@ -272,39 +315,70 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
 
         //scale each position individually
         Recycler<Tile> tileRecycler = Tile.recycler();
-        state.forEachPositionHandleTimestamp((pos, handle, minimumTimestamp) -> {
-            List<TilePos> srcPositions = this.provider.scaler().inputs(pos);
-
-            Tile[] srcs = new Tile[srcPositions.size()];
-            Tile dst = tileRecycler.allocate();
+        if (snapshotsByPosition.isEmpty()) {
+            Tile emptyDst = tileRecycler.allocate();
             try {
-                //inflate tile snapshots where necessary
-                for (int i = 0; i < srcPositions.size(); i++) {
-                    //tile is only guaranteed to have been generated if it's at a valid position (we filter out invalid
-                    // positions above in the scatterGather call)
-                    if (this.provider.coordLimits().contains(srcPositions.get(i))) {
-                        ITileSnapshot snapshot = snapshotsByPosition.get(srcPositions.get(i));
-                        if (snapshot != null) {
-                            srcs[i] = snapshot.loadTile(tileRecycler, Tile.CODEC);
+                state.forEachPositionHandleTimestamp((pos, handle, minimumTimestamp) ->
+                        handle.set(ITileMetadata.ofTimestamp(minimumTimestamp), emptyDst));
+            } finally {
+                tileRecycler.release(emptyDst);
+            }
+        } else {
+            state.forEachPositionHandleTimestamp((pos, handle, minimumTimestamp) -> {
+                List<TilePos> srcPositions = this.provider.scaler().inputs(pos);
+
+                boolean hasNonEmptyInput = false;
+                for (int i = 0, len = srcPositions.size(); i < len; i++) {
+                    TilePos srcPos = srcPositions.get(i);
+                    if (this.provider.coordLimits().contains(srcPos)) {
+                        ITileSnapshot snapshot = snapshotsByPosition.get(srcPos);
+                        if (snapshot != null && !snapshot.isEmpty()) {
+                            hasNonEmptyInput = true;
+                            break;
                         }
                     }
                 }
 
-                //actually do scaling
-                this.provider.scaler().scale(srcs, dst);
+                Tile dst = tileRecycler.allocate();
+                if (!hasNonEmptyInput) {
+                    try {
+                        handle.set(ITileMetadata.ofTimestamp(minimumTimestamp), dst);
+                    } finally {
+                        tileRecycler.release(dst);
+                    }
+                    return;
+                }
 
-                //update handle contents
-                handle.set(ITileMetadata.ofTimestamp(minimumTimestamp), dst);
-            } finally {
-                //release all allocated tile instances
-                tileRecycler.release(dst);
-                for (Tile src : srcs) {
-                    if (src != null) {
-                        tileRecycler.release(src);
+                Tile[] srcs = new Tile[srcPositions.size()];
+                try {
+                    //inflate tile snapshots where necessary
+                    for (int i = 0; i < srcPositions.size(); i++) {
+                        //tile is only guaranteed to have been generated if it's at a valid position (we filter out invalid
+                        // positions above in the scatterGather call)
+                        if (this.provider.coordLimits().contains(srcPositions.get(i))) {
+                            ITileSnapshot snapshot = snapshotsByPosition.get(srcPositions.get(i));
+                            if (snapshot != null && !snapshot.isEmpty()) {
+                                srcs[i] = snapshot.loadTile(tileRecycler, Tile.CODEC);
+                            }
+                        }
+                    }
+
+                    //actually do scaling
+                    this.provider.scaler().scale(srcs, dst);
+
+                    //update handle contents
+                    handle.set(ITileMetadata.ofTimestamp(minimumTimestamp), dst);
+                } finally {
+                    //release all allocated tile instances
+                    tileRecycler.release(dst);
+                    for (Tile src : srcs) {
+                        if (src != null) {
+                            tileRecycler.release(src);
+                        }
                     }
                 }
-            }
-        });
+            });
+        }
 
         //if any source tiles were already dirty (or updated to a newer timestamp after our snapshot) while this parent tile
         //  was uninitialized, multiMarkDirty would have skipped the parent because its timestamp was TIMESTAMP_BLANK.
@@ -317,8 +391,7 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
             TilePos childPos = uniqueValidSourcePositions.get(i);
             long dirtyTs = currentChildDirtyTimestamps.get(i);
             long currentTs = currentChildTimestamps.get(i);
-            ITileSnapshot snap = snapshotsByPosition.get(childPos);
-            long snapTs = snap != null ? snap.timestamp() : ITileMetadata.TIMESTAMP_BLANK;
+            long snapTs = sourceSnapTimestamps[i];
             long effectiveDirtyTs = dirtyTs;
             if (currentTs > snapTs) {
                 effectiveDirtyTs = Math.max(effectiveDirtyTs, currentTs);

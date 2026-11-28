@@ -35,4 +35,11 @@ public interface FColumn {
      * @return whether or not this column has been fully populated
      */
     boolean isFullyPopulated();
+
+    /**
+     * @return bitmask of non-empty 16-block vertical sections (bits 0..15 for vanilla), or {@code -1} if unknown
+     */
+    default int nonEmptySectionMask() {
+        return -1;
+    }
 }

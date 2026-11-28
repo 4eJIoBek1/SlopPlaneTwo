@@ -38,6 +38,7 @@ import net.daporkchop.fp2.core.engine.api.server.gen.IFarGeneratorRough;
 import net.daporkchop.fp2.core.engine.api.server.gen.IFarScaler;
 import net.daporkchop.fp2.core.engine.api.server.storage.FTileStorage;
 import net.daporkchop.fp2.core.engine.server.scale.VoxelScalerClustering;
+import net.daporkchop.fp2.core.engine.server.storage.TileOccupancyIndex;
 import net.daporkchop.fp2.core.engine.server.tracking.TrackerManager;
 import net.daporkchop.fp2.core.engine.tile.ITileHandle;
 import net.daporkchop.fp2.core.engine.server.storage.DefaultTileStorage;
@@ -330,18 +331,29 @@ public abstract class TileProvider implements IFarTileProvider {
                 int minY = this.coordLimits.min(0).y();
                 int maxY = this.coordLimits.max(0).y();
 
+                int sectionMask = event.column().nonEmptySectionMask();
+                int expandedMask = sectionMask == -1 ? -1 : (sectionMask | (sectionMask << 1) | (sectionMask >>> 1));
+                TileOccupancyIndex occupancy = this.storage.occupancyIndex();
+
                 List<TilePos> positions = new ArrayList<>((maxY + 1 - minY) * 16);
                 for (int dx = -1; dx <= 2; dx++) {
                     for (int dz = -1; dz <= 2; dz++) {
                         for (int y = minY; y <= maxY; y++) {
                             TilePos pos = new TilePos(0, colX + dx, y, colZ + dz);
-                            if (this.coordLimits.contains(pos)) {
-                                positions.add(pos);
+                            if (!this.coordLimits.contains(pos)) {
+                                continue;
                             }
+                            if (expandedMask != -1 && y >= 0 && y < 32 && (expandedMask & (1 << y)) == 0
+                                    && occupancy != null && occupancy.isKnownEmpty(pos)) {
+                                continue;
+                            }
+                            positions.add(pos);
                         }
                     }
                 }
-                this.scheduleForUpdate(positions);
+                if (!positions.isEmpty()) {
+                    this.scheduleForUpdate(positions);
+                }
             }
         }
 

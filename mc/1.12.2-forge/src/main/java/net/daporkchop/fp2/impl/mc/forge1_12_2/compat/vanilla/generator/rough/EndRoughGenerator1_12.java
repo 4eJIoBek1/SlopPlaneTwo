@@ -20,7 +20,9 @@
 package net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough;
 
 import lombok.NonNull;
+import net.daporkchop.fp2.api.world.registry.FGameRegistry;
 import net.daporkchop.fp2.api.world.level.BlockLevelConstants;
+import net.daporkchop.fp2.core.engine.DirectTilePosAccess;
 import net.daporkchop.fp2.core.engine.api.server.IFarTileProvider;
 import net.daporkchop.fp2.core.engine.Tile;
 import net.daporkchop.fp2.core.engine.TileData;
@@ -31,6 +33,10 @@ import net.daporkchop.lib.common.reference.ReferenceStrength;
 import net.daporkchop.lib.common.reference.cache.Cached;
 import net.minecraft.init.Blocks;
 import net.minecraft.world.WorldServer;
+
+import java.util.Collection;
+import java.util.Optional;
+import java.util.Set;
 
 import static net.daporkchop.fp2.core.engine.EngineConstants.*;
 
@@ -51,6 +57,26 @@ public class EndRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
         super(world, provider);
 
         this.ctx = Cached.threadLocal(() -> new EndRoughContext1_12(this.registry(), (WorldServer) world.implLevel(), CACHE_SIZE), ReferenceStrength.WEAK);
+    }
+
+    @Override
+    public Optional<? extends Collection<TilePos>> batchGenerationGroup(@NonNull TilePos pos) {
+        if (pos.level() != 0) {
+            return Optional.empty();
+        }
+        int minY = this.provider().coordLimits().min(0).y();
+        int maxY = this.provider().coordLimits().max(0).y(); //exclusive
+        if (maxY - minY <= 1) {
+            return Optional.empty();
+        }
+        Set<TilePos> out = DirectTilePosAccess.newPositionHashSet();
+        for (int y = minY; y < maxY; y++) {
+            TilePos p = new TilePos(0, pos.x(), y, pos.z());
+            if (this.provider().coordLimits().contains(p)) {
+                out.add(p);
+            }
+        }
+        return Optional.of(out);
     }
 
     @Override

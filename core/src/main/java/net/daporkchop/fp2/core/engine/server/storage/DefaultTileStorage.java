@@ -206,6 +206,8 @@ public class DefaultTileStorage implements FTileStorage {
 
     protected final Set<Listener> listeners = new CopyOnWriteArraySet<>();
 
+    protected final TileOccupancyIndex occupancyIndex = new TileOccupancyIndex(fp2().globalConfig().performance().terrainThreads());
+
     protected final LoadingCache<TilePos, ITileHandle> handleCache = CacheBuilder.newBuilder()
             .concurrencyLevel(fp2().globalConfig().performance().terrainThreads())
             .weakValues()
@@ -233,6 +235,11 @@ public class DefaultTileStorage implements FTileStorage {
     @Override
     public ITileHandle handleFor(@NonNull TilePos pos) {
         return this.handleCache.getUnchecked(pos);
+    }
+
+    @Override
+    public TileOccupancyIndex occupancyIndex() {
+        return this.occupancyIndex;
     }
 
     @Override
@@ -270,7 +277,10 @@ public class DefaultTileStorage implements FTileStorage {
                         if (timestampBytes == null) { //timestamp wasn't present in the db, meaning the tile doesn't exist
                             out.add(null);
                         } else { //the tile exists
-                            out.add(TileSnapshot.of(positions.get(i), readTimestampFromNullableByteArray(timestampBytes), tileBytes));
+                            TilePos pos = positions.get(i);
+                            TileSnapshot snap = TileSnapshot.of(pos, readTimestampFromNullableByteArray(timestampBytes), tileBytes);
+                            this.occupancyIndex.record(pos, snap.timestamp(), !snap.isEmpty());
+                            out.add(snap);
                         }
                     }
                     return out;
@@ -345,9 +355,12 @@ public class DefaultTileStorage implements FTileStorage {
                     if (timestampSize < 0) { //timestamp wasn't present in the db, meaning the tile doesn't exist
                         out.add(null);
                     } else { //the tile exists
-                        out.add(TileSnapshot.of(positions.get(i),
+                        TilePos pos = positions.get(i);
+                        TileSnapshot snap = TileSnapshot.of(pos,
                                 readTimestampFromDirectMemory(timestampAddr, timestampSize),
-                                tileAddr, tileSize));
+                                tileAddr, tileSize);
+                        this.occupancyIndex.record(pos, snap.timestamp(), !snap.isEmpty());
+                        out.add(snap);
                     }
                 }
                 return out;
@@ -399,6 +412,7 @@ public class DefaultTileStorage implements FTileStorage {
             return new BitSet();
         }
 
+        boolean[] nonEmpty = new boolean[positions.size()];
         BitSet result = this.storageInternal.transactAtomicGet(access -> {
             int length = positions.size();
 
@@ -445,7 +459,9 @@ public class DefaultTileStorage implements FTileStorage {
 
                     //encode tile and store it in db
                     buf.clear();
-                    if (tile.write(buf)) { //the tile was empty, remove it from the db!
+                    boolean empty = tile.write(buf);
+                    nonEmpty[i] = !empty;
+                    if (empty) { //the tile was empty, remove it from the db!
                         access.delete(this.columnData, keyBytes);
                     } else { //the tile was non-empty, store it in the db
                         access.put(this.columnData, keyBytes, Arrays.copyOfRange(buf.array(), buf.arrayOffset(), buf.arrayOffset() + buf.writerIndex()));
@@ -459,6 +475,9 @@ public class DefaultTileStorage implements FTileStorage {
         });
 
         if (!result.isEmpty()) { //non-empty bitset indicates at least some positions were modified, so we should commit the transaction and notify listeners
+            for (int i = result.nextSetBit(0); i >= 0; i = result.nextSetBit(i + 1)) {
+                this.occupancyIndex.record(positions.get(i), metadatas.get(i).timestamp(), nonEmpty[i]);
+            }
             this.listeners.forEach(listener -> listener.tilesChanged(result.stream().mapToObj(positions::get)));
         }
 
@@ -574,6 +593,7 @@ public class DefaultTileStorage implements FTileStorage {
     @SneakyThrows(FStorageException.class)
     public void clear() {
         this.storageInternal.clearColumns(ImmutableList.of(this.columnData, this.columnTimestamp, this.columnDirtyTimestamp));
+        this.occupancyIndex.clear();
     }
 
     @Override

@@ -354,6 +354,7 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
         protected Set<Tracker> trackersWaitingForLoad; //all tracker instances which are waiting for the load future to be completed, or null if empty
 
         protected long lastSentTimestamp = ITileMetadata.TIMESTAMP_BLANK;
+        protected boolean lastSentEmpty;
         protected volatile boolean updatePending;
 
         public Entry(@NonNull TilePos pos) {
@@ -458,6 +459,7 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
             ITileSnapshot snapshot = handle.snapshot();
             if (snapshot.timestamp() > this.lastSentTimestamp) { //tile is newer than the tile previously sent to all trackers, so we'll broadcast it to everyone
                 this.lastSentTimestamp = snapshot.timestamp();
+                this.lastSentEmpty = snapshot.isEmpty();
 
                 super.forEach(tracker -> tracker.notifyChanged(snapshot));
 
@@ -497,13 +499,18 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
             ITileSnapshot snapshot = handle.snapshot();
             if (snapshot.timestamp() > this.lastSentTimestamp) { //tile is newer than the tile previously sent to all trackers, so we'll broadcast it to all the trackers
                 //  which aren't waiting for an initial load
+                boolean isEmpty = snapshot.isEmpty();
+                boolean skipEmptyBroadcast = this.lastSentTimestamp != ITileMetadata.TIMESTAMP_BLANK && this.lastSentEmpty && isEmpty;
                 this.lastSentTimestamp = snapshot.timestamp();
+                this.lastSentEmpty = isEmpty;
 
-                super.forEach(tracker -> {
-                    if (!this.isWaitingForLoad(tracker)) {
-                        tracker.notifyChanged(snapshot);
-                    }
-                });
+                if (!skipEmptyBroadcast) {
+                    super.forEach(tracker -> {
+                        if (!this.isWaitingForLoad(tracker)) {
+                            tracker.notifyChanged(snapshot);
+                        }
+                    });
+                }
             }
 
             this.checkDirty(handle);

@@ -23,6 +23,7 @@ import lombok.NonNull;
 import net.daporkchop.fp2.api.storage.external.FStorageItem;
 import net.daporkchop.fp2.core.engine.Tile;
 import net.daporkchop.fp2.core.engine.TilePos;
+import net.daporkchop.fp2.core.engine.server.storage.TileOccupancyIndex;
 import net.daporkchop.fp2.core.engine.tile.ITileHandle;
 import net.daporkchop.fp2.core.engine.tile.ITileMetadata;
 import net.daporkchop.fp2.core.engine.tile.ITileSnapshot;
@@ -48,6 +49,13 @@ public interface FTileStorage extends FStorageItem {
      * @return an {@link ITileHandle}
      */
     ITileHandle handleFor(@NonNull TilePos pos);
+
+    /**
+     * @return the in-memory tile occupancy index, or {@code null} if unsupported
+     */
+    default TileOccupancyIndex occupancyIndex() {
+        return null;
+    }
 
     /**
      * Takes snapshots of multiple tiles' data and metadata.
