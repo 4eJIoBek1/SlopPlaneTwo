@@ -27,7 +27,6 @@ import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.world.chunk.storage.ATRegio
 import net.daporkchop.lib.common.function.io.IOBiFunction;
 import net.daporkchop.lib.common.function.io.IOFunction;
 import net.daporkchop.lib.common.misc.string.PStrings;
-import net.daporkchop.lib.unsafe.PUnsafe;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.chunk.storage.RegionFile;
 import net.minecraft.world.chunk.storage.RegionFileCache;
@@ -42,6 +41,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -61,17 +61,28 @@ public class ThreadSafeRegionFileCache {
         return regionDir.resolve(PStrings.fastFormat("r.%d.%d.mca", chunkX >> 5, chunkZ >> 5));
     }
 
+    private static final class LockedRegionFile {
+        final RegionFile region;
+        final ReentrantLock lock = new ReentrantLock();
+
+        LockedRegionFile(@NonNull RegionFile region) {
+            this.region = region;
+        }
+    }
+
     private final int maxSize;
-    private final Map<Path, RegionFile> openFiles = Collections.synchronizedMap(new LinkedHashMap<Path, RegionFile>(256, 0.75f, true) {
+    private final Map<Path, LockedRegionFile> openFiles = Collections.synchronizedMap(new LinkedHashMap<Path, LockedRegionFile>(256, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<Path, RegionFile> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<Path, LockedRegionFile> eldest) {
             if (this.size() >= ThreadSafeRegionFileCache.this.maxSize) {
+                LockedRegionFile entry = eldest.getValue();
+                entry.lock.lock();
                 try {
-                    synchronized (eldest.getValue()) {
-                        eldest.getValue().close();
-                    }
+                    entry.region.close();
                 } catch (IOException e) {
                     e.printStackTrace();
+                } finally {
+                    entry.lock.unlock();
                 }
                 return true;
             } else {
@@ -89,30 +100,31 @@ public class ThreadSafeRegionFileCache {
      */
     public void clear() throws IOException {
         //close and uncache all regions
-        this.openFiles.values().removeIf(region -> {
+        this.openFiles.values().removeIf(entry -> {
+            entry.lock.lock();
             try {
-                synchronized (region) {
-                    region.close();
-                }
+                entry.region.close();
             } catch (IOException e) {
                 e.printStackTrace();
+            } finally {
+                entry.lock.unlock();
             }
             return true;
         });
     }
 
-    protected RegionFile getRegion(@NonNull Path _path, boolean create) throws IOException {
-        return this.openFiles.compute(_path, (IOBiFunction<Path, RegionFile, RegionFile>) (path, region) -> {
-            if (region == null) { //region isn't cached, we need to open a new one
+    protected LockedRegionFile getRegion(@NonNull Path _path, boolean create) throws IOException {
+        return this.openFiles.compute(_path, (IOBiFunction<Path, LockedRegionFile, LockedRegionFile>) (path, entry) -> {
+            if (entry == null) { //region isn't cached, we need to open a new one
                 if (create || Files.exists(path)) {
                     Files.createDirectories(path.getParent());
-                    region = new RegionFile(path.toFile());
+                    entry = new LockedRegionFile(new RegionFile(path.toFile()));
                 }
             }
-            if (region != null) { //begin synchronize on region
-                PUnsafe.monitorEnter(region);
+            if (entry != null) { //begin synchronize on region
+                entry.lock.lock();
             }
-            return region;
+            return entry;
         });
     }
 
@@ -132,14 +144,14 @@ public class ThreadSafeRegionFileCache {
         }
 
         //attempt to open region
-        RegionFile region = this.getRegion(region(regionDir, chunkX, chunkZ), true);
-        checkState(region != null, "region was null?!?");
+        LockedRegionFile entry = this.getRegion(region(regionDir, chunkX, chunkZ), true);
+        checkState(entry != null, "region was null?!?");
 
         try {
             //write compressed data to region
-            ((ATRegionFile1_12) region).invokeWrite(chunkX & 0x1F, chunkZ & 0x1F, baos.buf(), baos.size());
+            ((ATRegionFile1_12) entry.region).invokeWrite(chunkX & 0x1F, chunkZ & 0x1F, baos.buf(), baos.size());
         } finally {
-            PUnsafe.monitorExit(region);
+            entry.lock.unlock();
         }
     }
 
@@ -153,18 +165,18 @@ public class ThreadSafeRegionFileCache {
      */
     public DataInputStream read(@NonNull Path regionDir, int chunkX, int chunkZ) throws IOException {
         //attempt to open region
-        RegionFile region = this.getRegion(region(regionDir, chunkX, chunkZ), false);
+        LockedRegionFile entry = this.getRegion(region(regionDir, chunkX, chunkZ), false);
 
         //region doesn't exist, so we know that the chunk doesn't exist either
-        if (region == null) {
+        if (entry == null) {
             return null;
         }
 
         try {
             //read chunk from region
-            return region.getChunkDataInputStream(chunkX & 0x1F, chunkZ & 0x1F);
+            return entry.region.getChunkDataInputStream(chunkX & 0x1F, chunkZ & 0x1F);
         } finally {
-            PUnsafe.monitorExit(region);
+            entry.lock.unlock();
         }
     }
 
@@ -178,18 +190,18 @@ public class ThreadSafeRegionFileCache {
      */
     public boolean exists(@NonNull Path regionDir, int chunkX, int chunkZ) throws IOException {
         //attempt to open region
-        RegionFile region = this.getRegion(region(regionDir, chunkX, chunkZ), false);
+        LockedRegionFile entry = this.getRegion(region(regionDir, chunkX, chunkZ), false);
 
         //region doesn't exist, so we know that the chunk doesn't exist either
-        if (region == null) {
+        if (entry == null) {
             return false;
         }
 
         try {
             //check if the chunk is stored in the region
-            return region.isChunkSaved(chunkX & 0x1F, chunkZ & 0x1F);
+            return entry.region.isChunkSaved(chunkX & 0x1F, chunkZ & 0x1F);
         } finally {
-            PUnsafe.monitorExit(region);
+            entry.lock.unlock();
         }
     }
 
@@ -211,7 +223,7 @@ public class ThreadSafeRegionFileCache {
                 .map(Pattern.compile("^r\\.(-?\\d+)\\.(-?\\d+)\\.mca$")::matcher)
                 .filter(Matcher::matches)
                 .flatMap((IOFunction<Matcher, Stream<ChunkPos>>) matcher -> {
-                    RegionFile region = this.getRegion(regionDir.resolve(matcher.group()), true);
+                    LockedRegionFile entry = this.getRegion(regionDir.resolve(matcher.group()), true);
                     try {
                         int baseX = Integer.parseInt(matcher.group(1)) << 5;
                         int baseZ = Integer.parseInt(matcher.group(2)) << 5;
@@ -219,14 +231,14 @@ public class ThreadSafeRegionFileCache {
                         List<ChunkPos> positions = new ArrayList<>();
                         for (int dx = 0; dx < 32; dx++) {
                             for (int dz = 0; dz < 32; dz++) {
-                                if (region.isChunkSaved(dx, dz)) {
+                                if (entry.region.isChunkSaved(dx, dz)) {
                                     positions.add(new ChunkPos(baseX + dx, baseZ + dz));
                                 }
                             }
                         }
                         return positions.stream();
                     } finally {
-                        PUnsafe.monitorExit(region);
+                        entry.lock.unlock();
                     }
                 });
     }

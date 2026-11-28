@@ -123,11 +123,12 @@ public abstract class MixinMinecraft1_12 implements ClientThreadMarkedFutureExec
                 : pixelFormat; //there are already at least 8 bits of stencil (vanilla doesn't use this, so this would only happen if changed by another mod)
     }
 
+    // Cleanroom rewrites Minecraft.createDisplay() for LWJGL 3 without the vanilla LWJGLException LOGGER.error(String, Throwable) catch block.
     @Inject(method = "Lnet/minecraft/client/Minecraft;createDisplay()V",
             at = @At(value = "INVOKE",
                     target = "Lorg/apache/logging/log4j/Logger;error(Ljava/lang/String;Ljava/lang/Throwable;)V",
                     shift = At.Shift.AFTER),
-            require = 1, allow = 1)
+            require = 0, allow = 1)
     private void fp2_createDisplay_notifySetPixelFormatFailed(CallbackInfo ci) {
         throw new IllegalStateException("LWJGL was unable to set the pixel format!\nThis could cause FarPlaneTwo to break, crashing the game to be safe!");
     }

@@ -98,6 +98,7 @@ public final class Tracker {
     private volatile TrackingState nextState;
 
     private final ReentrantLock queuePausedLock = new ReentrantLock();
+    private final ReentrantLock waitingLock = new ReentrantLock();
     private volatile boolean closed = false;
 
     private long lastUpdateTime;
@@ -219,10 +220,13 @@ public final class Tracker {
      * {@link #unpauseQueue()} must be called at some point after calling this method, otherwise tile loading will stop.
      */
     private void pauseQueue() { //synchronizing is, in fact, critical to making this work (i think)
-        assert !Thread.holdsLock(this) : "current thread may not hold a lock";
+        assert !this.waitingLock.isHeldByCurrentThread() : "current thread may not hold a lock";
 
-        synchronized (this) {
+        this.waitingLock.lock();
+        try {
             this.queuePausedLock.lock();
+        } finally {
+            this.waitingLock.unlock();
         }
     }
 
@@ -230,7 +234,7 @@ public final class Tracker {
      * Unpauses the load queue, allowing waiting positions to be added again.
      */
     private void unpauseQueue() {
-        assert !Thread.holdsLock(this) : "current thread must hold this tracker's lock";
+        assert !this.waitingLock.isHeldByCurrentThread() : "current thread must hold this tracker's lock";
         assert this.isQueuePaused() : "queue must be paused";
         assert this.queuePausedLock.isHeldByCurrentThread() : "queue must be paused by the current thread";
 
@@ -269,7 +273,7 @@ public final class Tracker {
      * Mark completed tiles as loaded, and replaces them by beginning to wait on new positions from the queue (if possible).
      */
     private void updateWaiting() {
-        if (Thread.holdsLock(this)) { //this thread already holds this tracker's lock! to avoid recursive invocations to this.manager.beginTracking(), we'll schedule a call
+        if (this.waitingLock.isHeldByCurrentThread()) { //this thread already holds this tracker's lock! to avoid recursive invocations to this.manager.beginTracking(), we'll schedule a call
             //  to doUpdate() from the tracker executor, which will eventually call updateWaiting() again.
             this.manager.scheduler().schedule(this);
             return;
@@ -285,7 +289,7 @@ public final class Tracker {
                 return;
             }
 
-            if (!PUnsafe.tryMonitorEnter(this)) { //this tracker's monitor is already held!
+            if (!this.waitingLock.tryLock()) { //this tracker's monitor is already held!
                 //there are three ways this can happen, in all of which it is safe for us to exit without potentially missing positions:
                 //  - a tracker thread is currently running updateState(), in which case it'll eventually release the monitor and call updateFillLoadQueue()
                 //  - some other thread (tracker or terrain) is currently running updateFillLoadQueue(), in which case it'll loop around again (so we can be sure
@@ -338,7 +342,7 @@ public final class Tracker {
                 positions.forEach(pos -> this.manager.beginTracking(this, pos));
                 positions.clear();
             } finally {
-                PUnsafe.monitorExit(this);
+                this.waitingLock.unlock();
             }
         } while (!this.doneWaitingPositions.isEmpty() || (targetLoadQueueSize > 0 && this.waitingPositions.size() < targetLoadQueueSize));
     }

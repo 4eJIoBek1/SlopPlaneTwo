@@ -15,6 +15,13 @@ The name is in reference to [Foghrye4's CWGFarPlaneView](https://www.curseforge.
 
 **Remember to [Read the FAQ first](https://github.com/PorkStudios/FarPlaneTwo/wiki/FAQ)**!
 
+## Supported Versions & Mod Compatibility
+
+- **Minecraft 1.12.2 — Forge** *(Cleanroom also works — tested on Cleanroom 0.7.16-alpha / Java 25 + LWJGL 3; MixinBooter is already built into Cleanroom)*
+  - **Supported Mod APIs / Integrations:** Minecraft Forge, Cleanroom, MixinBooter, Cubic Chunks, Cubic World Gen, OptiFine
+  - **Tested Mods:**
+    - [OptiFine](https://optifine.net/) (`1.12.2_HD_U_G5`, including shader packs)
+
 ## Installation
 *This is a Forge mod for Minecraft 1.12.2. Other versions WILL be supported in the future.*
 1) Install [Minecraft Forge](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.12.2.html) for Minecraft 1.12.2.
