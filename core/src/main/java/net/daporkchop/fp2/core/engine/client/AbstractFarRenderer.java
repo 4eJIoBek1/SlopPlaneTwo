@@ -550,7 +550,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
                         float biasZ = invScale - 1.0f;
                         float biasW = drawArguments.reversedZ ? 0.0f : (1.0f - invScale);
                         this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-                        this.gl.glStencilFunc(GL_GREATER, level, 0x7F);
+                        this.gl.glStencilFunc(GL_LESS, EngineConstants.MAX_LODS - level, 0x7F);
                         if (hasSolid) {
                             this.renderSolidRescued(drawArguments, capturedShaderPrograms, level, biasZ, biasW);
                         }
@@ -722,8 +722,8 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
             this.gl.glEnable(GL_STENCIL_TEST);
             this.gl.glStencilMask(0xFF);
 
-            //clear stencil buffer to 0x7F
-            this.gl.glClearStencil(0x7F);
+            //clear stencil buffer to 0 (higher values = finer LOD, 0x80 bit = translucent water)
+            this.gl.glClearStencil(0);
             this.gl.glClear(GL_STENCIL_BUFFER_BIT);
         }
     }
@@ -745,7 +745,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         boolean shadowPass = ShaderPackCompat.isActive() && ShaderPackCompat.renderer().isShadowPass();
         if (!shadowPass) {
             this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-            this.gl.glStencilFunc(GL_LEQUAL, level, 0x7F);
+            this.gl.glStencilFunc(GL_GEQUAL, EngineConstants.MAX_LODS - level, 0x7F);
         }
 
         val shader = capturedShaderPrograms.blockShaderProgram;
@@ -773,7 +773,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         boolean shadowPass = ShaderPackCompat.isActive() && ShaderPackCompat.renderer().isShadowPass();
         if (!shadowPass) {
             this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-            this.gl.glStencilFunc(GL_LEQUAL, level, 0x7F);
+            this.gl.glStencilFunc(GL_GEQUAL, EngineConstants.MAX_LODS - level, 0x7F);
         }
 
         val shader = capturedShaderPrograms.blockCutoutShaderProgram;
@@ -803,7 +803,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
      */
     private void renderShaderPackTransparent(RenderIndex.DrawArguments drawArguments, CapturedShaderPrograms capturedShaderPrograms, int level) {
         this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-        this.gl.glStencilFunc(GL_LEQUAL, level, 0x7F);
+        this.gl.glStencilFunc(GL_GEQUAL, EngineConstants.MAX_LODS - level, 0x7F);
 
         val shader = capturedShaderPrograms.blockCutoutShaderProgram;
         val uniformSetter = shader.bindUnsafe();
@@ -823,7 +823,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
         for (int level = drawableMask.minLevelToDraw(); level < drawableMask.maxLevelToDraw(); level++) {
             if (drawableMask.shouldDrawAnythingForLevelLayer(level, RenderConstants.LAYER_TRANSPARENT)) {
-                this.gl.glStencilFunc(GL_GEQUAL, 0x80 | (EngineConstants.MAX_LODS - level), 0xFF);
+                this.gl.glStencilFunc(GL_GEQUAL, 0x80 | (EngineConstants.MAX_LODS - level), 0x7F);
                 this.renderIndex.draw(drawArguments, level, RenderConstants.LAYER_TRANSPARENT, shader, uniformSetter);
             }
         }

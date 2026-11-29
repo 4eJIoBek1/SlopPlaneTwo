@@ -171,6 +171,11 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
         });
     }
 
+    @CalledFromServerThread
+    void removeTracker(@NonNull ServerContext context, @NonNull Tracker tracker) {
+        this.trackers.remove(context, tracker);
+    }
+
     void tileLoaded(@NonNull TilePos pos, ITileHandle handle, Throwable t) {
         new AbstractEntryOperation_VoidIfPresent(pos) {
             @Override
@@ -243,6 +248,8 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
             public Entry apply(@NonNull TilePos pos, Entry entry) {
                 if (entry == null) { //no entry exists at this position, so we should make a new one
                     entry = new Entry(pos);
+                    entry.lock.lock();
+                    this.entry = entry;
                 } else if (entry.lock.tryLock()) {
                     this.entry = entry;
                 }
@@ -267,32 +274,46 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
         state.run();
     }
 
-    void stopTracking(@NonNull Tracker tracker, @NonNull TilePos posIn) {
-        class State implements BiFunction<TilePos, Entry, Entry> {
-            boolean spin;
+    private static final class StopTrackingState {
+        boolean spin;
+        boolean sendUnload;
+        CompletableFuture<ITileHandle> loadFutureToCancel;
+        CompletableFuture<ITileHandle> updateFutureToCancel;
+    }
 
-            @Override
-            public Entry apply(@NonNull TilePos pos, Entry entry) {
+    void stopTracking(@NonNull Tracker tracker, @NonNull TilePos posIn) {
+        StopTrackingState state = new StopTrackingState();
+        do {
+            state.spin = false;
+            state.sendUnload = false;
+            state.loadFutureToCancel = null;
+            state.updateFutureToCancel = null;
+
+            this.entries.compute(posIn, (pos, entry) -> {
                 checkState(entry != null, "cannot remove player %s from non-existent tracking entry at %s", tracker, pos);
 
                 if (!entry.lock.tryLock()) { //failed to acquire a lock, break out and spin
-                    this.spin = true;
+                    state.spin = true;
                     return entry;
                 }
 
                 try {
-                    this.spin = false;
-                    return entry.removeTracker(tracker);
+                    return entry.removeTracker(tracker, state);
                 } finally {
                     entry.lock.unlock();
                 }
-            }
-        }
-
-        State state = new State();
-        do {
-            this.entries.compute(posIn, state);
+            });
         } while (state.spin);
+
+        if (state.loadFutureToCancel != null) {
+            state.loadFutureToCancel.cancel(false);
+        }
+        if (state.updateFutureToCancel != null) {
+            state.updateFutureToCancel.cancel(false);
+        }
+        if (state.sendUnload) {
+            tracker.notifyUnloaded(posIn);
+        }
     }
 
     /**
@@ -307,8 +328,11 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
 
         @Override
         public Entry apply(@NonNull TilePos pos, @NonNull Entry entry) {
-            this.entry = entry;
-            this.spin = !entry.lock.tryLock();
+            if (entry.lock.tryLock()) {
+                this.entry = entry;
+            } else {
+                this.spin = true;
+            }
 
             return entry;
         }
@@ -316,8 +340,9 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
         @Override
         public void run() {
             do {
-                //make sure spin is reset to false: if it's true and the entry is removed from before the next iteration, we'll be stuck spinning forever as apply() will
-                //  never be invoked
+                //make sure entry and spin are reset before each attempt: if the entry is removed from the map before the next iteration,
+                //  apply() will never be invoked and we must not act on a stale entry reference.
+                this.entry = null;
                 this.spin = false;
 
                 TrackerManager.this.entries.computeIfPresent(this.pos, this);
@@ -368,18 +393,18 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
             this.addWaitingForLoad(tracker);
         }
 
-        public Entry removeTracker(@NonNull Tracker tracker) {
+        public Entry removeTracker(@NonNull Tracker tracker, @NonNull StopTrackingState state) {
             checkState(super.remove(tracker), "player %s did not belong to entry %s!", tracker, this);
 
-            if (!this.removeWaitingForLoad(tracker)) { //the tracker wasn't waiting for the tile to be loaded, which means it's already been loaded for the tracker and we need to
-                //  send a tile unload notification now
-                tracker.notifyUnloaded(this.pos);
+            if (!this.removeWaitingForLoad(tracker, state)) { //the tracker wasn't waiting for the tile to be loaded, which means it's already been loaded for the tracker and we need to
+                //  send a tile unload notification now (deferred until outside CHM bucket lock and entry.lock)
+                state.sendUnload = true;
             }
 
             if (super.isEmpty()) { //no more players are tracking this entry, so it can be removed
-                //release the tile update future if present (potentially removing it from the scheduler)
+                //defer cancelling updateFuture until after releasing CHM bucket lock and entry.lock
                 if (this.updateFuture != null) {
-                    this.updateFuture.cancel(false);
+                    state.updateFutureToCancel = this.updateFuture;
                     this.updateFuture = null;
                 }
                 this.updatePending = false;
@@ -408,13 +433,13 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
             return this.trackersWaitingForLoad != null && this.trackersWaitingForLoad.contains(tracker);
         }
 
-        protected boolean removeWaitingForLoad(@NonNull Tracker tracker) {
+        protected boolean removeWaitingForLoad(@NonNull Tracker tracker, @NonNull StopTrackingState state) {
             if (this.trackersWaitingForLoad != null && this.trackersWaitingForLoad.remove(tracker)) {
                 if (this.trackersWaitingForLoad.isEmpty()) { //set is now empty, set it to null to save memory
                     this.trackersWaitingForLoad = null;
 
-                    //cancel the load future since it's no longer needed
-                    this.loadFuture.cancel(false);
+                    //defer cancelling loadFuture until after releasing CHM bucket lock and entry.lock
+                    state.loadFutureToCancel = this.loadFuture;
                     this.loadFuture = null;
                 }
                 return true;

@@ -23,6 +23,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
 import it.unimi.dsi.fastutil.objects.Reference2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import lombok.Getter;
 import lombok.NonNull;
 import net.daporkchop.fp2.api.world.registry.FGameRegistry;
@@ -36,6 +37,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
+import static net.daporkchop.fp2.core.FP2Core.*;
 import static net.daporkchop.lib.common.util.PValidation.*;
 import static net.daporkchop.lib.common.util.PorkUtil.*;
 
@@ -65,8 +67,24 @@ public final class GameRegistry1_12 implements FGameRegistry {
     private final ExtendedStateRegistryData1_12 extendedStateRegistryData;
 
     private GameRegistry1_12() {
-        //ids -> biomes
-        this.idsToBiomes = StreamSupport.stream(Biome.REGISTRY.spliterator(), false).toArray(Biome[]::new);
+        //ids -> biomes (deduplicate by reference identity in case a mod registers duplicate biome instances)
+        ReferenceOpenHashSet<Biome> seenBiomes = new ReferenceOpenHashSet<>();
+        int[] duplicateBiomeCount = { 0 };
+        this.idsToBiomes = StreamSupport.stream(Biome.REGISTRY.spliterator(), false)
+                .filter(biome -> {
+                    if (seenBiomes.add(biome)) {
+                        return true;
+                    }
+                    int count = ++duplicateBiomeCount[0];
+                    if (count <= 5) {
+                        fp2().log().warn("Skipping duplicate biome instance in Biome.REGISTRY: %s (%s)", biome, biome != null ? biome.getRegistryName() : null);
+                    }
+                    return false;
+                })
+                .toArray(Biome[]::new);
+        if (duplicateBiomeCount[0] > 5) {
+            fp2().log().warn("Skipped %d total duplicate biome instances in Biome.REGISTRY", duplicateBiomeCount[0]);
+        }
 
         //biomes -> ids
         this.biomesToIds = new Reference2IntOpenHashMap<>(this.idsToBiomes.length);
@@ -76,7 +94,9 @@ public final class GameRegistry1_12 implements FGameRegistry {
         //extended registry information
         this.extendedBiomeRegistryData = new ExtendedBiomeRegistryData1_12(this);
 
-        //ids -> states
+        //ids -> states (deduplicate by reference identity so buggy modded IProperty/BlockStateContainer implementations don't crash startup)
+        ReferenceOpenHashSet<IBlockState> seenStates = new ReferenceOpenHashSet<>();
+        int[] duplicateStateCount = { 0 };
         this.idsToStates = StreamSupport.stream(Block.REGISTRY.spliterator(), false)
                 .flatMap(block -> {
                     //Certain mods (i'm looking at you, IC² and Vintage-GT) have overridden BlockStateContainer#getValidStates() to not return every possible state, but instead
@@ -88,7 +108,20 @@ public final class GameRegistry1_12 implements FGameRegistry {
                     }
                     return allStates;
                 })
+                .filter(state -> {
+                    if (seenStates.add(state)) {
+                        return true;
+                    }
+                    int count = ++duplicateStateCount[0];
+                    if (count <= 5) {
+                        fp2().log().warn("Skipping duplicate blockstate instance: %s (block=%s)", state, state != null ? state.getBlock().getRegistryName() : null);
+                    }
+                    return false;
+                })
                 .toArray(IBlockState[]::new);
+        if (duplicateStateCount[0] > 5) {
+            fp2().log().warn("Skipped %d total duplicate blockstate instances", duplicateStateCount[0]);
+        }
 
         //states -> ids
         this.statesToIds = new Reference2IntOpenHashMap<>(this.idsToStates.length);

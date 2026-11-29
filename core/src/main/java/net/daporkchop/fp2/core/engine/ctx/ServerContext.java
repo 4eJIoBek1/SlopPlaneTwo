@@ -216,14 +216,14 @@ public class ServerContext implements IFarServerContext {
     private Consumer<Throwable> sentHandler() {
         return cause -> {
             if (cause == null) {
-                this.tracker.notifyTilesSent();
-
                 try {
                     this.trySendPendingUpdates();
                     this.trySendTiles();
                 } catch (Throwable t) {
                     t.printStackTrace();
                 }
+
+                this.tracker.notifyTilesSent();
             }
         };
     }

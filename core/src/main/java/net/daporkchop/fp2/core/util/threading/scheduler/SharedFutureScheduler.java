@@ -221,9 +221,8 @@ public class SharedFutureScheduler<P, V> implements Scheduler<P, V>, Runnable {
                         }
 
                         SharedFutureScheduler.this.unqueue(task);
-                        task.cancel0();
 
-                        //save the task so we can cancel its dependents later (without holding a lock on the map entry)
+                        //save the task so we can cancel it and its dependents later (without holding a lock on the map entry)
                         this.task = task;
 
                         //restore the previous task, which will generally be null but could be non-null if this is a re-scheduled task which was cancelled again
@@ -236,9 +235,8 @@ public class SharedFutureScheduler<P, V> implements Scheduler<P, V>, Runnable {
             }
 
             boolean finish() {
-                if (this.task != null) { //the task was removed, cancel it
-                    //we cancel the task here so that it doesn't happen inside of the ConcurrentHashMap#compute function, which doesn't like being
-                    //  called multiple times from the same thread.
+                if (this.task != null) { //the task was removed, cancel it and release its dependents outside ConcurrentHashMap#compute
+                    this.task.cancel0();
                     List<Task> dependencies = PUnsafe.pork_swapObject(this.task, TASK_DEPENDENCIES_OFFSET, null);
                     if (dependencies != null) { //the task was recursive and had some dependencies, let's release them since they aren't actually needed by this task any more
                         for (Task dependency : dependencies) {

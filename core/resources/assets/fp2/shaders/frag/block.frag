@@ -70,7 +70,13 @@ vec4 computeBaseFragColor(vec3 normal) {
 }
 
 void main() {
+    vec3 normal = normalVector();
+
+    vec4 frag_color = computeBaseFragColor(normal);
+
 #if FP2_VANILLA_COARSE_CLIP
+    //discard after normalVector()/sampleTerrain() so all 4 lanes of each 2x2 quad remain active
+    //during dFdx/dFdy (discarding earlier corrupts textureGrad mipmap selection into a 1px bright border)
     if (fs_in_level > 0) {
         ivec3 fragChunkPos = (u_positionFloor + ivec3(floor(fs_in_pos + u_positionFrac))) >> T_SHIFT;
         if (isVanillaRenderableLevel0(fragChunkPos)) {
@@ -78,10 +84,6 @@ void main() {
         }
     }
 #endif
-
-    vec3 normal = normalVector();
-
-    vec4 frag_color = computeBaseFragColor(normal);
 
     //fog
     frag_color = addFog(frag_color);

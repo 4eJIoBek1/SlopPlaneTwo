@@ -88,6 +88,13 @@ abstract class MixinRenderGlobal1_12 implements IMixinRenderGlobal1_12 {
         //  we don't want multiple instances lying around!
         if (this.fp2_vanillaRenderabilityTracker == null) {
             this.fp2_vanillaRenderabilityTracker = new TerrainRenderingBlockedTracker1_12(fp2().client());
+        } else {
+            fp2().client().currentPlayer().ifPresent(player -> {
+                IFarClientContext context = player.activeContext();
+                if (context != null && context.renderer() != null && context.level().implLevel() == this.world) {
+                    context.reloadRenderer();
+                }
+            });
         }
     }
 

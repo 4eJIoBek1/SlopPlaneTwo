@@ -40,6 +40,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
@@ -99,6 +100,7 @@ public final class Tracker {
 
     private final ReentrantLock queuePausedLock = new ReentrantLock();
     private final ReentrantLock waitingLock = new ReentrantLock();
+    private final AtomicBoolean waitingDirty = new AtomicBoolean(false);
     private volatile boolean closed = false;
 
     private long lastUpdateTime;
@@ -279,13 +281,14 @@ public final class Tracker {
             return;
         }
 
+        this.waitingDirty.set(true);
+
         final int l0BatchSpan = batchedL0ColumnSpan(this.coordLimits);
-        final int baseTarget = fp2().globalConfig().performance().terrainThreads() - this.context.queuedTilesToSend();
-        int targetLoadQueueSize = baseTarget;
         List<TilePos> positions = DirectTilePosAccess.newPositionArrayList();
 
+        int targetLoadQueueSize;
         do {
-            if (this.isQueuePaused()) { //the tracker update thread has specifically requested to pause queue polling, so we shouldn't do anything here
+            if (this.closed || this.isQueuePaused()) { //the tracker update thread has specifically requested to pause queue polling, so we shouldn't do anything here
                 return;
             }
 
@@ -298,8 +301,10 @@ public final class Tracker {
                 return;
             }
 
+            targetLoadQueueSize = 0;
             try {
-                if (this.isQueuePaused()) { //the queue might have been paused in the time between the first check and acquiring this tracker's monitor
+                this.waitingDirty.set(false);
+                if (this.closed || this.isQueuePaused()) { //the queue might have been paused in the time between the first check and acquiring this tracker's monitor
                     return;
                 }
 
@@ -312,39 +317,38 @@ public final class Tracker {
                     }
                 }
 
-                if (this.queuedPositions.isEmpty()) { //the queue is empty, so there's nothing left to do
-                    return;
-                }
+                if (!this.queuedPositions.isEmpty()) {
+                    int baseTarget = fp2().globalConfig().performance().terrainThreads() - this.context.queuedTilesToSend();
+                    TilePos head = this.queuedPositions.peekFirst();
+                    int batchScale = (l0BatchSpan > 1 && head != null && head.level() == 0) ? l0BatchSpan : 1;
+                    targetLoadQueueSize = baseTarget * batchScale;
 
-                TilePos head = this.queuedPositions.peekFirst();
-                int batchScale = (l0BatchSpan > 1 && head != null && head.level() == 0) ? l0BatchSpan : 1;
-                targetLoadQueueSize = baseTarget * batchScale;
+                    //keep adding positions from the queue until waitingPositions has targetLoadQueueSize elements or the queue is drained
+                    for (int count = targetLoadQueueSize - this.waitingPositions.size(); count > 0; count--) {
+                        TilePos next = this.queuedPositions.peekFirst();
+                        if (next == null) { //nothing left in the queue, therefore nothing left to do!
+                            break;
+                        }
+                        if (batchScale > 1 && next.level() != 0 && this.waitingPositions.size() + positions.size() >= baseTarget) {
+                            targetLoadQueueSize = baseTarget;
+                            break;
+                        }
 
-                //keep adding positions from the queue until waitingPositions has targetLoadQueueSize elements or the queue is drained
-                for (int count = targetLoadQueueSize - this.waitingPositions.size(); count > 0; count--) {
-                    TilePos next = this.queuedPositions.peekFirst();
-                    if (next == null) { //nothing left in the queue, therefore nothing left to do!
-                        break;
+                        //buffer the positions we want to add in a list (we don't want to begin tracking them while holding the monitor since that could deadlock)
+                        positions.add(this.queuedPositions.poll());
                     }
-                    if (batchScale > 1 && next.level() != 0 && this.waitingPositions.size() + positions.size() >= baseTarget) {
-                        targetLoadQueueSize = baseTarget;
-                        break;
-                    }
 
-                    //buffer the positions we want to add in a list (we don't want to begin tracking them while holding the monitor since that could deadlock)
-                    positions.add(this.queuedPositions.poll());
+                    //begin tracking all of the added positions
+                    // unfortunately, we still have to be holding the lock while this happens, as otherwise a subsequent update may try to tell the manager to untrack a waiting position
+                    // before we've even begun tracking it...
+                    this.waitingPositions.addAll(positions);
+                    positions.forEach(pos -> this.manager.beginTracking(this, pos));
+                    positions.clear();
                 }
-
-                //begin tracking all of the added positions
-                // unfortunately, we still have to be holding the lock while this happens, as otherwise a subsequent update may try to tell the manager to untrack a waiting position
-                // before we've even begun tracking it...
-                this.waitingPositions.addAll(positions);
-                positions.forEach(pos -> this.manager.beginTracking(this, pos));
-                positions.clear();
             } finally {
                 this.waitingLock.unlock();
             }
-        } while (!this.doneWaitingPositions.isEmpty() || (targetLoadQueueSize > 0 && this.waitingPositions.size() < targetLoadQueueSize));
+        } while (!this.closed && (this.waitingDirty.get() || !this.doneWaitingPositions.isEmpty() || (targetLoadQueueSize > 0 && this.waitingPositions.size() < targetLoadQueueSize)));
     }
 
     /**
@@ -438,6 +442,8 @@ public final class Tracker {
         } finally {
             this.unpauseQueue();
         }
+
+        this.manager.removeTracker(this.context, this);
     }
 
     public Stats debugStats() {

@@ -450,7 +450,6 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
             ITileHandle handle = TileWorker.this.provider.storage().handleFor(pos);
 
             long minimumTimestamp = TileWorker.this.minimumTimestamp(this.stage, handle);
-            checkState(this.worldTimestamp >= minimumTimestamp, "worldTimestamp (%d) is less than minimumTimestamp (%d)?!?", this.worldTimestamp, minimumTimestamp);
 
             checkState(this.allPositions.add(pos), "position %s has already been acquired!", pos);
             this.positions.add(pos);
@@ -462,8 +461,6 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
             positions.forEach(pos -> checkArg(TileWorker.this.provider.coordLimits().contains(pos), "tile position is outside coordinate limits: %s", pos));
 
             LongList minimumTimestamps = TileWorker.this.minimumTimestamps(this.stage, positions);
-            minimumTimestamps.forEach((LongConsumer) minimumTimestamp -> checkState(this.worldTimestamp >= minimumTimestamp,
-                    "worldTimestamp (%d) is less than minimumTimestamp (%d)?!?", this.worldTimestamp, minimumTimestamp));
 
             positions.forEach(pos -> {
                 checkState(this.allPositions.add(pos), "position %s has already been acquired!", pos);

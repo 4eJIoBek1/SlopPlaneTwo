@@ -22,6 +22,8 @@ package net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla;
 import net.daporkchop.fp2.api.event.Constrain;
 import net.daporkchop.fp2.api.event.FEventHandler;
 import net.daporkchop.fp2.api.util.math.IntAxisAlignedBB;
+import net.daporkchop.fp2.core.FP2Core;
+import net.daporkchop.fp2.core.client.player.IFarPlayerClient;
 import net.daporkchop.fp2.core.client.render.TextureUVs;
 import net.daporkchop.fp2.core.engine.api.server.IFarTileProvider;
 import net.daporkchop.fp2.core.engine.api.server.gen.IFarGeneratorExact;
@@ -33,6 +35,8 @@ import net.daporkchop.fp2.core.server.event.GetExactFBlockLevelEvent;
 import net.daporkchop.fp2.core.server.event.GetTerrainGeneratorEvent;
 import net.daporkchop.fp2.core.server.world.ExactFBlockLevelHolder;
 import net.daporkchop.fp2.core.server.world.level.IFarLevelServer;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.bop.BOPRoughGenerator1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.bop.BOPWorldSnapshot1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.exactfblocklevel.VanillaExactFBlockLevelHolder1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.FlatRoughGenerator1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.EndRoughGenerator1_12;
@@ -44,19 +48,33 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.IBakedModel;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.MobEffects;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldType;
+import net.minecraft.world.biome.Biome;
 import net.minecraft.world.gen.ChunkGeneratorEnd;
 import net.minecraft.world.gen.ChunkGeneratorFlat;
 import net.minecraft.world.gen.ChunkGeneratorOverworld;
+import net.minecraftforge.client.event.EntityViewRenderEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.IFluidBlock;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
+import net.minecraftforge.fml.common.eventhandler.EventPriority;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
+import org.lwjgl.opengl.GL11;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -72,6 +90,84 @@ public class FP2Vanilla1_12 {
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
         fp2().eventBus().register(this); //register self to receive fp2 events
+        if (event.getSide().isClient()) {
+            registerClientFixes();
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static void registerClientFixes() {
+        MinecraftForge.EVENT_BUS.register(new FogEventFix());
+    }
+
+    /**
+     * Restores FP2's extended fog distance after mods such as Biomes O' Plenty clamp non-foggy biomes to 240 blocks
+     * (or overflow {@code weightBiomeFog} past 1600 due to float ULP rounding with huge {@code farPlaneDistance})
+     * via raw {@link GL11#glFogf} calls.
+     */
+    @SideOnly(Side.CLIENT)
+    public static final class FogEventFix {
+        private static boolean bopFogLookupDone;
+        private static Class<?> bopBiomeClass;
+        private static Method bopGetFogDensityMethod;
+
+        private static float getBopFogDensity(Biome biome, BlockPos pos) {
+            if (!bopFogLookupDone) {
+                try {
+                    bopBiomeClass = Class.forName("biomesoplenty.common.biome.BOPBiome");
+                    bopGetFogDensityMethod = bopBiomeClass.getMethod("getFogDensity", BlockPos.class);
+                } catch (ReflectiveOperationException ignored) {
+                    bopBiomeClass = null;
+                    bopGetFogDensityMethod = null;
+                } finally {
+                    bopFogLookupDone = true;
+                }
+            }
+            if (bopBiomeClass != null && bopBiomeClass.isInstance(biome)) {
+                try {
+                    return ((Number) bopGetFogDensityMethod.invoke(biome, pos)).floatValue();
+                } catch (ReflectiveOperationException ignored) {
+                    return 1.0f;
+                }
+            }
+            return 1.0f;
+        }
+
+        @SubscribeEvent(priority = EventPriority.LOWEST)
+        public void onRenderFog(EntityViewRenderEvent.RenderFogEvent event) {
+            if (event.getFogMode() < 0 || event.getFarPlaneDistance() <= 256.0f) {
+                return;
+            }
+            if (event.getState().getMaterial().isLiquid()) {
+                return;
+            }
+            Entity entity = event.getEntity();
+            if (entity instanceof EntityLivingBase && ((EntityLivingBase) entity).isPotionActive(MobEffects.BLINDNESS)) {
+                return;
+            }
+            if (!FP2Core.fp2().client().currentPlayer().map(IFarPlayerClient::activeContext).isPresent()) {
+                return;
+            }
+
+            BlockPos pos = new BlockPos(entity.posX, entity.posY, entity.posZ);
+            float bopDensity = getBopFogDensity(entity.world.getBiome(pos), pos);
+            float targetEnd = event.getFarPlaneDistance();
+            float currentEnd = GL11.glGetFloat(GL11.GL_FOG_END);
+
+            if (bopDensity >= 0.99f) {
+                if (currentEnd < targetEnd - 1.0f) {
+                    GL11.glFogf(GL11.GL_FOG_START, targetEnd * 0.75f);
+                    GL11.glFogf(GL11.GL_FOG_END, targetEnd);
+                }
+            } else {
+                //Guard intentionally dense biome fog (e.g. Ominous Woods / Wasteland) against BOP negative/underflow fog distances.
+                float minSafeEnd = Math.max(24.0f, 240.0f * bopDensity);
+                if (currentEnd < minSafeEnd - 2.0f) {
+                    GL11.glFogf(GL11.GL_FOG_START, minSafeEnd * 0.25f);
+                    GL11.glFogf(GL11.GL_FOG_END, minSafeEnd);
+                }
+            }
+        }
     }
 
     //world information providers
@@ -113,6 +209,20 @@ public class FP2Vanilla1_12 {
         return isSuperflatWorld(event.world())
                 ? Optional.of(new FlatRoughGenerator1_12(event.world(), event.provider()))
                 : Optional.empty();
+    }
+
+    @FEventHandler(name = "bop_generator_rough_overworld",
+            constrain = @Constrain(before = "vanilla_generator_rough_default"))
+    public Optional<IFarGeneratorRough> createGeneratorRoughBOP(IFarGeneratorRough.CreationEvent event) {
+        if (!BOPWorldSnapshot1_12.isBOPOverworldGenerator(event.world().terrainGeneratorInfo().implGenerator())) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(new BOPRoughGenerator1_12(event.world(), event.provider()));
+        } catch (Throwable t) {
+            FP2Core.fp2().log().warn("Failed to create Biomes O' Plenty rough generator for world '%s', falling back to exact generation", t, event.world().id());
+            return Optional.empty();
+        }
     }
 
     //Default overworld rough generators
@@ -209,6 +319,30 @@ public class FP2Vanilla1_12 {
             TextureAtlasSprite sprite = Minecraft.getMinecraft().getTextureMapBlocks().getAtlasSprite(spriteName);
             return Optional.of(Collections.singletonList(new TextureUVs.PackedBakedQuad(
                     sprite.getInterpolatedU(0.0d), sprite.getInterpolatedV(0.0d), sprite.getInterpolatedU(spriteFactor), sprite.getInterpolatedV(spriteFactor), 0.0f)));
+        }
+
+        return Optional.empty();
+    }
+
+    @SideOnly(Side.CLIENT)
+    @FEventHandler(name = "vanilla_texuvs_renderquads_forge_fluid",
+            constrain = @Constrain(after = { "vanilla_texuvs_renderquads_water", "vanilla_texuvs_renderquads_lava" },
+                    before = "vanilla_texuvs_renderquads_default"))
+    public Optional<List<TextureUVs.PackedBakedQuad>> texUVsRenderQuadsForgeFluid(TextureUVs.StateFaceQuadRenderEvent event) {
+        IBlockState state = (IBlockState) event.registry().id2state(event.state());
+        if (state.getBlock() instanceof IFluidBlock) {
+            Fluid fluid = ((IFluidBlock) state.getBlock()).getFluid();
+            if (fluid != null) {
+                ResourceLocation spriteLoc = event.direction().y() != 0 ? fluid.getStill() : fluid.getFlowing();
+                if (spriteLoc == null) {
+                    spriteLoc = fluid.getStill() != null ? fluid.getStill() : fluid.getFlowing();
+                }
+                if (spriteLoc != null) {
+                    TextureAtlasSprite sprite = Minecraft.getMinecraft().getTextureMapBlocks().getAtlasSprite(spriteLoc.toString());
+                    return Optional.of(Collections.singletonList(new TextureUVs.PackedBakedQuad(
+                            sprite.getMinU(), sprite.getMinV(), sprite.getMaxU(), sprite.getMaxV(), 1.0f)));
+                }
+            }
         }
 
         return Optional.empty();

@@ -60,13 +60,30 @@ public final class TileOccupancyIndex {
 
     /**
      * Records occupancy for {@code pos} if {@code timestamp} is at least as new as any already-cached entry.
+     * <p>
+     * Avoids {@link ConcurrentMap#merge} / {@link ConcurrentMap#compute} because Guava 21's {@code LocalCache.Segment.compute}
+     * can permanently deadlock in {@code LoadingValueReference.waitForValue()} under concurrent access.
      */
     public void record(@NonNull TilePos pos, long timestamp, boolean nonEmpty) {
         if (timestamp == ITileMetadata.TIMESTAMP_BLANK) {
             return;
         }
+        Entry existing = this.cache.getIfPresent(pos);
+        if (existing != null && (existing.timestamp > timestamp
+                || (existing.timestamp == timestamp && existing.nonEmpty == nonEmpty))) {
+            return;
+        }
         Entry entry = new Entry(timestamp, nonEmpty);
-        this.map.merge(pos, entry, (oldVal, newVal) -> newVal.timestamp >= oldVal.timestamp ? newVal : oldVal);
+        for (;;) {
+            Entry old = this.map.putIfAbsent(pos, entry);
+            if (old == null || old.timestamp > timestamp
+                    || (old.timestamp == timestamp && old.nonEmpty == nonEmpty)) {
+                return;
+            }
+            if (this.map.replace(pos, old, entry)) {
+                return;
+            }
+        }
     }
 
     /**

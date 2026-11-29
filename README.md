@@ -18,9 +18,10 @@ The name is in reference to [Foghrye4's CWGFarPlaneView](https://www.curseforge.
 ## Supported Versions & Mod Compatibility
 
 - **Minecraft 1.12.2 — Forge** *(Cleanroom also works — tested on Cleanroom 0.7.16-alpha / Java 25 + LWJGL 3; MixinBooter is already built into Cleanroom)*
-  - **Supported Mod APIs / Integrations:** Minecraft Forge, Cleanroom, MixinBooter, Cubic Chunks, Cubic World Gen, OptiFine
+  - **Supported Mod APIs / Integrations:** Minecraft Forge, Cleanroom, MixinBooter, Cubic Chunks, Cubic World Gen, OptiFine, Biomes O' Plenty
   - **Tested Mods:**
     - [OptiFine](https://optifine.net/) (`1.12.2_HD_U_G5`, including shader packs)
+    - [Biomes O' Plenty](https://www.curseforge.com/minecraft/mc-mods/biomes-o-plenty) (`1.12.2-7.0.1.2445`, Overworld `BIOMESOP` rough generator + biome fog compat)
 
 ## Installation
 *This is a Forge mod for Minecraft 1.12.2. Other versions WILL be supported in the future.*
