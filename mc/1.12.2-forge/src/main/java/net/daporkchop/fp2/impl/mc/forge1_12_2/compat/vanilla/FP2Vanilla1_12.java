@@ -37,6 +37,7 @@ import net.daporkchop.fp2.core.server.world.ExactFBlockLevelHolder;
 import net.daporkchop.fp2.core.server.world.level.IFarLevelServer;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.bop.BOPRoughGenerator1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.bop.BOPWorldSnapshot1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.ic2.IC2BlockCompat1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.exactfblocklevel.VanillaExactFBlockLevelHolder1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.FlatRoughGenerator1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.EndRoughGenerator1_12;
@@ -346,6 +347,13 @@ public class FP2Vanilla1_12 {
         }
 
         return Optional.empty();
+    }
+
+    @SideOnly(Side.CLIENT)
+    @FEventHandler(name = "ic2_texuvs_renderquads",
+            constrain = @Constrain(before = "vanilla_texuvs_renderquads_default"))
+    public Optional<List<TextureUVs.PackedBakedQuad>> texUVsRenderQuadsIC2(TextureUVs.StateFaceQuadRenderEvent event) {
+        return IC2BlockCompat1_12.texUVsRenderQuads(event);
     }
 
     @SideOnly(Side.CLIENT)

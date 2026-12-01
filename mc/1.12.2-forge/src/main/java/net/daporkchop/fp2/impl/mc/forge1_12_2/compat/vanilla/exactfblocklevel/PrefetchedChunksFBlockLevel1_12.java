@@ -26,6 +26,7 @@ import net.daporkchop.fp2.api.world.level.BlockLevelConstants;
 import net.daporkchop.fp2.api.world.level.GenerationNotAllowedException;
 import net.daporkchop.fp2.core.minecraft.world.chunks.AbstractChunksExactFBlockLevelHolder;
 import net.daporkchop.fp2.core.minecraft.world.chunks.AbstractPrefetchedChunksExactFBlockLevel;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.ic2.IC2BlockCompat1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.util.Util1_12;
 import net.daporkchop.lib.common.math.BinMath;
 import net.daporkchop.lib.common.pool.recycler.Recycler;
@@ -49,44 +50,54 @@ import java.util.List;
  * @author DaPorkchop_
  */
 @Getter
-public class PrefetchedChunksFBlockLevel1_12 extends AbstractPrefetchedChunksExactFBlockLevel<Chunk> implements IBlockAccess {
-    public PrefetchedChunksFBlockLevel1_12(@NonNull AbstractChunksExactFBlockLevelHolder<Chunk> holder, boolean generationAllowed, @NonNull List<Chunk> chunks) {
+public class PrefetchedChunksFBlockLevel1_12 extends AbstractPrefetchedChunksExactFBlockLevel<ChunkWithTileStates1_12> implements IBlockAccess {
+    public PrefetchedChunksFBlockLevel1_12(@NonNull AbstractChunksExactFBlockLevelHolder<ChunkWithTileStates1_12> holder, boolean generationAllowed, @NonNull List<ChunkWithTileStates1_12> chunks) {
         super(holder, generationAllowed, chunks);
     }
 
     @Override
-    protected long packedChunkPosition(@NonNull Chunk chunk) {
-        return BinMath.packXY(chunk.x, chunk.z);
+    protected long packedChunkPosition(@NonNull ChunkWithTileStates1_12 entry) {
+        return BinMath.packXY(entry.chunk.x, entry.chunk.z);
     }
 
     @Override
-    protected int getState(int x, int y, int z, Chunk chunk) throws GenerationNotAllowedException {
+    protected int getState(int x, int y, int z, ChunkWithTileStates1_12 entry) throws GenerationNotAllowedException {
+        if (entry.tileStates != null) {
+            IBlockState teState = entry.tileStates.get(IC2BlockCompat1_12.packLocalPos(x, y, z));
+            if (teState != null) {
+                int id = this.registry().state2id(teState);
+                if (id >= 0) {
+                    return id;
+                }
+            }
+        }
+
         Recycler<BlockPos.MutableBlockPos> recycler = Util1_12.MUTABLEBLOCKPOS_RECYCLER.get();
         BlockPos.MutableBlockPos pos = recycler.allocate().setPos(x, y, z);
 
-        int state = this.registry().state2id(chunk.getBlockState(pos).getActualState(this, pos));
+        int state = this.registry().state2id(entry.chunk.getBlockState(pos).getActualState(this, pos));
 
         recycler.release(pos);
         return state;
     }
 
     @Override
-    protected int getBiome(int x, int y, int z, Chunk chunk) throws GenerationNotAllowedException {
+    protected int getBiome(int x, int y, int z, ChunkWithTileStates1_12 entry) throws GenerationNotAllowedException {
         Recycler<BlockPos.MutableBlockPos> recycler = Util1_12.MUTABLEBLOCKPOS_RECYCLER.get();
         BlockPos.MutableBlockPos pos = recycler.allocate().setPos(x, y, z);
 
-        int biome = this.registry().biome2id(chunk.getBiome(pos, null));
+        int biome = this.registry().biome2id(entry.chunk.getBiome(pos, null));
 
         recycler.release(pos);
         return biome;
     }
 
     @Override
-    protected byte getLight(int x, int y, int z, Chunk chunk) throws GenerationNotAllowedException {
+    protected byte getLight(int x, int y, int z, ChunkWithTileStates1_12 entry) throws GenerationNotAllowedException {
         Recycler<BlockPos.MutableBlockPos> recycler = Util1_12.MUTABLEBLOCKPOS_RECYCLER.get();
         BlockPos.MutableBlockPos pos = recycler.allocate().setPos(x, y, z);
 
-        byte packedLight = BlockLevelConstants.packLight(chunk.getLightFor(EnumSkyBlock.SKY, pos), chunk.getLightFor(EnumSkyBlock.BLOCK, pos));
+        byte packedLight = BlockLevelConstants.packLight(entry.chunk.getLightFor(EnumSkyBlock.SKY, pos), entry.chunk.getLightFor(EnumSkyBlock.BLOCK, pos));
 
         recycler.release(pos);
         return packedLight;
@@ -108,7 +119,7 @@ public class PrefetchedChunksFBlockLevel1_12 extends AbstractPrefetchedChunksExa
         } else {
             //this is gross, i'd rather have it throw an exception than having to load the chunk. unfortunately, Block#getActualBlockState may have to access the state of
             //  a neighboring block, which may not have been prefetched. however, since we NEED to know the real block state at the position, we're forced to load the chunk...
-            return this.getOrLoadChunk(pos.getX(), pos.getY(), pos.getZ()).getBlockState(pos);
+            return this.getOrLoadChunk(pos.getX(), pos.getY(), pos.getZ()).chunk.getBlockState(pos);
         }
     }
 

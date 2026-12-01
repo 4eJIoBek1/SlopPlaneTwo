@@ -27,6 +27,7 @@ import net.daporkchop.fp2.core.client.render.TerrainRenderingBlockedTracker;
 import net.daporkchop.fp2.gl.OpenGL;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.interfaz.client.renderer.IMixinRenderGlobal1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.client.world.level.FLevelClient1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.ic2.IC2BlockCompat1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.util.SingleBiomeBlockAccess1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.util.Util1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.world.registry.GameRegistry1_12;
@@ -36,7 +37,9 @@ import net.minecraft.block.Block;
 import net.minecraft.block.BlockBush;
 import net.minecraft.block.BlockLeaves;
 import net.minecraft.block.BlockLog;
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
+import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.math.BlockPos;
 
 import java.util.BitSet;
@@ -72,7 +75,8 @@ public class LevelRenderer1_12 implements LevelRenderer, AutoCloseable {
         this.registry.states().forEach(state -> {
             //TODO: i need to do something about this: grass is rendered as CUTOUT_MIPPED, which makes it always render both faces
 
-            Block block = this.registry.id2state(state).getBlock();
+            IBlockState blockState = this.registry.id2state(state);
+            Block block = blockState.getBlock();
             if (block instanceof BlockLeaves || block instanceof BlockBush || block instanceof BlockLog) {
                 this.foliageLookup.set(state);
             }
@@ -80,6 +84,13 @@ public class LevelRenderer1_12 implements LevelRenderer, AutoCloseable {
             if (block instanceof BlockLeaves) {
                 // Far LOD leaves should be solid to avoid transparent holes into empty space
                 typeIndex = 0;
+            } else if (block.canRenderInLayer(blockState, BlockRenderLayer.SOLID)) {
+                typeIndex = 0;
+            } else if (block.canRenderInLayer(blockState, BlockRenderLayer.CUTOUT)
+                    || block.canRenderInLayer(blockState, BlockRenderLayer.CUTOUT_MIPPED)) {
+                typeIndex = 1;
+            } else if (block.canRenderInLayer(blockState, BlockRenderLayer.TRANSLUCENT)) {
+                typeIndex = 2;
             } else {
                 switch (block.getRenderLayer()) {
                     case SOLID:
@@ -114,11 +125,17 @@ public class LevelRenderer1_12 implements LevelRenderer, AutoCloseable {
 
     @Override
     public int tintFactorForStateInBiomeAtPos(int state, int biome, int x, int y, int z) {
+        IBlockState blockState = this.registry.id2state(state);
+        int customTint = IC2BlockCompat1_12.customTintColor(blockState);
+        if (customTint >= 0) {
+            return customTint;
+        }
+
         Recycler<BlockPos.MutableBlockPos> recycler = Util1_12.MUTABLEBLOCKPOS_RECYCLER.get();
         BlockPos.MutableBlockPos pos = recycler.allocate().setPos(x, y, z);
 
         int colorMultiplier = this.mc.getBlockColors().colorMultiplier(
-                this.registry.id2state(state),
+                blockState,
                 SINGLE_BIOME_BLOCK_ACCESS_CACHE.get().biome(this.registry.id2biome(biome)),
                 pos, 0);
 

@@ -38,6 +38,7 @@ import net.daporkchop.fp2.core.util.datastructure.NDimensionalIntSegtreeSet;
 import net.daporkchop.fp2.core.util.threading.futurecache.IAsyncCache;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.world.chunk.storage.ATAnvilChunkLoader1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.interfaz.world.IMixinWorldServer1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.ic2.IC2BlockCompat1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.region.ThreadSafeRegionFileCache;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.server.world.level.FLevelServer1_12;
 import net.daporkchop.lib.common.function.exception.ERunnable;
@@ -64,7 +65,7 @@ import static net.daporkchop.lib.common.util.PValidation.*;
  *
  * @author DaPorkchop_
  */
-public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlockLevelHolder<Chunk> {
+public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlockLevelHolder<ChunkWithTileStates1_12> {
     private static final int MAX_CHUNKS_SYNCED_PER_PASS = 24;
 
     private final WorldServer mcWorld;
@@ -211,12 +212,12 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
     }
 
     @Override
-    protected AsyncCacheNBT<Vec2i, ?, Chunk, ?> createChunkCache(@NonNull IFarLevelServer level) {
+    protected AsyncCacheNBT<Vec2i, ?, ChunkWithTileStates1_12, ?> createChunkCache(@NonNull IFarLevelServer level) {
         return new ChunkCache((WorldServer) level.implLevel(), (AnvilChunkLoader) ((WorldServer) level.implLevel()).getChunkProvider().chunkLoader);
     }
 
     @Override
-    protected AbstractPrefetchedChunksExactFBlockLevel<Chunk> prefetchedWorld(boolean generationAllowed, @NonNull List<Chunk> chunks) {
+    protected AbstractPrefetchedChunksExactFBlockLevel<ChunkWithTileStates1_12> prefetchedWorld(boolean generationAllowed, @NonNull List<ChunkWithTileStates1_12> chunks) {
         return new PrefetchedChunksFBlockLevel1_12(this, generationAllowed, chunks);
     }
 
@@ -228,24 +229,30 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
     //TODO: this doesn't handle the difference between "chunk is populated" and "chunk and its neighbors are populated", which is important because vanilla is very dumb
     @RequiredArgsConstructor
     @Getter
-    protected static class ChunkCache extends AsyncCacheNBT<Vec2i, Object, Chunk, NBTTagCompound> {
+    protected static class ChunkCache extends AsyncCacheNBT<Vec2i, Object, ChunkWithTileStates1_12, NBTTagCompound> {
         @NonNull
         private final WorldServer world;
         @NonNull
         private final AnvilChunkLoader io;
 
         @Override
-        protected Chunk parseNBT(@NonNull Vec2i key, @NonNull Object param, @NonNull NBTTagCompound nbt) {
+        protected ChunkWithTileStates1_12 parseNBT(@NonNull Vec2i key, @NonNull Object param, @NonNull NBTTagCompound nbt) {
             Chunk chunk = ((ATAnvilChunkLoader1_12) this.io).invokeCheckedReadChunkFromNBT(this.world, key.x(), key.y(), nbt);
-            return chunk != null && this.isUsable(chunk) ? chunk : null;
+            return chunk != null && this.isUsable(chunk)
+                    ? new ChunkWithTileStates1_12(chunk, IC2BlockCompat1_12.extractTileEntityStates(chunk, nbt))
+                    : null;
         }
 
         @Override
         @SneakyThrows(IOException.class)
-        protected Chunk loadFromDisk(@NonNull Vec2i key, @NonNull Object param) {
+        protected ChunkWithTileStates1_12 loadFromDisk(@NonNull Vec2i key, @NonNull Object param) {
             Object[] data = this.io.loadChunk__Async(this.world, key.x(), key.y());
             Chunk chunk = data != null ? (Chunk) data[0] : null;
-            return chunk != null && this.isUsable(chunk) ? chunk : null;
+            if (chunk == null || !this.isUsable(chunk)) {
+                return null;
+            }
+            NBTTagCompound nbt = data.length > 1 && data[1] instanceof NBTTagCompound ? (NBTTagCompound) data[1] : null;
+            return new ChunkWithTileStates1_12(chunk, IC2BlockCompat1_12.extractTileEntityStates(chunk, nbt));
         }
 
         /**
