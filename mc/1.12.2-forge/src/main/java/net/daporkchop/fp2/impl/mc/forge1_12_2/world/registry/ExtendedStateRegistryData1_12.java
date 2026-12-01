@@ -21,8 +21,10 @@ package net.daporkchop.fp2.impl.mc.forge1_12_2.world.registry;
 
 import lombok.NonNull;
 import net.daporkchop.fp2.core.world.registry.AbstractDenseExtendedStateRegistryData;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vs.ValkyrienSkiesCompat1_12;
 import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.util.EnumBlockRenderType;
 import net.minecraft.util.math.MathHelper;
 
 import static net.daporkchop.fp2.api.world.level.BlockLevelConstants.*;
@@ -35,9 +37,16 @@ public final class ExtendedStateRegistryData1_12 extends AbstractDenseExtendedSt
         super(registry);
     }
 
+    @SuppressWarnings("deprecation")
     @Override
     protected int type(int id, IBlockState state) {
-        if (state.isOpaqueCube()) {
+        EnumBlockRenderType renderType = state.getRenderType();
+        if (renderType == EnumBlockRenderType.INVISIBLE || renderType == EnumBlockRenderType.ENTITYBLOCK_ANIMATED) {
+            return BLOCK_TYPE_INVISIBLE;
+        }
+        if (ValkyrienSkiesCompat1_12.isInvisibleLodBlock(state)) {
+            return BLOCK_TYPE_INVISIBLE;
+        } else if (state.isOpaqueCube()) {
             return BLOCK_TYPE_OPAQUE;
         } else if (state.getMaterial().isSolid() || state.getMaterial().isLiquid()) {
             return BLOCK_TYPE_TRANSPARENT;

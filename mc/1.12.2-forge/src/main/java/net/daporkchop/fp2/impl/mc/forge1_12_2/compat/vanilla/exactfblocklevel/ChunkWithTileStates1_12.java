@@ -27,15 +27,36 @@ import net.minecraft.world.chunk.Chunk;
 import javax.annotation.Nullable;
 
 /**
- * Immutable pair of a {@link Chunk} and optional pre-resolved blockstates derived from chunk TileEntity NBT.
+ * Immutable pair of a {@link Chunk} (or {@code null} for a synthetic empty chunk, e.g. filtered shipyard chunks)
+ * and optional pre-resolved blockstates derived from chunk TileEntity NBT.
  */
 public final class ChunkWithTileStates1_12 {
+    public final int x;
+    public final int z;
+    @Nullable
     public final Chunk chunk;
     @Nullable
     public final Int2ObjectMap<IBlockState> tileStates;
 
     public ChunkWithTileStates1_12(@NonNull Chunk chunk, @Nullable Int2ObjectMap<IBlockState> tileStates) {
+        this.x = chunk.x;
+        this.z = chunk.z;
         this.chunk = chunk;
         this.tileStates = tileStates;
+    }
+
+    private ChunkWithTileStates1_12(int x, int z) {
+        this.x = x;
+        this.z = z;
+        this.chunk = null;
+        this.tileStates = null;
+    }
+
+    /**
+     * Creates a lightweight, thread-safe empty chunk placeholder without instantiating {@link Chunk}
+     * (which fires Forge capability events) or client-only {@code EmptyChunk}.
+     */
+    public static ChunkWithTileStates1_12 empty(int x, int z) {
+        return new ChunkWithTileStates1_12(x, z);
     }
 }

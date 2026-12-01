@@ -40,6 +40,7 @@ import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.world.chunk.storage.ATAnvil
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.interfaz.world.IMixinWorldServer1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.ic2.IC2BlockCompat1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.region.ThreadSafeRegionFileCache;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vs.ValkyrienSkiesCompat1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.server.world.level.FLevelServer1_12;
 import net.daporkchop.lib.common.function.exception.ERunnable;
 import net.daporkchop.lib.common.math.BinMath;
@@ -99,6 +100,9 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
 
     @Override
     protected void onColumnSaved(@NonNull ColumnSavedEvent event) {
+        if (ValkyrienSkiesCompat1_12.isChunkInShipyard(event.pos().x(), event.pos().y())) {
+            return;
+        }
         super.onColumnSaved(event);
 
         if (event.column().isFullyPopulated()) {
@@ -138,6 +142,9 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
         List<Chunk> candidates = null;
 
         for (Chunk chunk : chunkProvider.getLoadedChunks()) {
+            if (ValkyrienSkiesCompat1_12.isChunkInShipyard(chunk.x, chunk.z)) {
+                continue;
+            }
             if (chunk.isEmpty() || !chunk.isTerrainPopulated()) {
                 continue;
             }
@@ -206,6 +213,7 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
                 .dimensions(2)
                 .threadSafe(true)
                 .initialPoints(() -> ThreadSafeRegionFileCache.INSTANCE.allChunks(io.chunkSaveLocation.toPath().resolve("region"))
+                        .filter(pos -> !ValkyrienSkiesCompat1_12.isChunkInShipyard(pos.x, pos.z))
                         .map(pos -> new int[]{ pos.x, pos.z })
                         .parallel())
                 .build();
@@ -234,6 +242,16 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
         private final WorldServer world;
         @NonNull
         private final AnvilChunkLoader io;
+
+        @Override
+        protected ChunkWithTileStates1_12 load(@NonNull Vec2i key, boolean allowGeneration) {
+            if (ValkyrienSkiesCompat1_12.isChunkInShipyard(key.x(), key.y())) {
+                //Valkyrien Skies shipyard chunks are never populated (MixinChunk cancels populate()) and belong to assembled ships,
+                //  not world terrain. Return null when generation isn't allowed, or a lightweight empty placeholder when generation is forced.
+                return allowGeneration ? ChunkWithTileStates1_12.empty(key.x(), key.y()) : null;
+            }
+            return super.load(key, allowGeneration);
+        }
 
         @Override
         protected ChunkWithTileStates1_12 parseNBT(@NonNull Vec2i key, @NonNull Object param, @NonNull NBTTagCompound nbt) {

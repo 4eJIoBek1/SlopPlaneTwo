@@ -54,7 +54,11 @@ import static net.daporkchop.lib.common.util.PorkUtil.*;
 /**
  * @author DaPorkchop_
  */
-@Mixin(RenderGlobal.class)
+// Priority 900 (< default 1000): Mixin prepares all @At("HEAD") targets against the original first instruction
+// before applying injections in ascending priority order via insertBefore(origFirst), so priority 900 executes
+// BEFORE default-priority mixins such as Valkyrien Skies' preRenderBlockLayer (ensuring shader-pack far water
+// and stencil setup happen before assembled ships render their translucent layer).
+@Mixin(value = RenderGlobal.class, priority = 900)
 abstract class MixinRenderGlobal1_12 implements IMixinRenderGlobal1_12 {
     @Shadow
     private WorldClient world;

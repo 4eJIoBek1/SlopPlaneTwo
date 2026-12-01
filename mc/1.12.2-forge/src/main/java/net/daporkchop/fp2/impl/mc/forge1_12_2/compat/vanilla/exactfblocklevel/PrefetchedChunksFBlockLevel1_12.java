@@ -27,10 +27,12 @@ import net.daporkchop.fp2.api.world.level.GenerationNotAllowedException;
 import net.daporkchop.fp2.core.minecraft.world.chunks.AbstractChunksExactFBlockLevelHolder;
 import net.daporkchop.fp2.core.minecraft.world.chunks.AbstractPrefetchedChunksExactFBlockLevel;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.ic2.IC2BlockCompat1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.FastRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.util.Util1_12;
 import net.daporkchop.lib.common.math.BinMath;
 import net.daporkchop.lib.common.pool.recycler.Recycler;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Biomes;
 import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
@@ -57,11 +59,14 @@ public class PrefetchedChunksFBlockLevel1_12 extends AbstractPrefetchedChunksExa
 
     @Override
     protected long packedChunkPosition(@NonNull ChunkWithTileStates1_12 entry) {
-        return BinMath.packXY(entry.chunk.x, entry.chunk.z);
+        return BinMath.packXY(entry.x, entry.z);
     }
 
     @Override
     protected int getState(int x, int y, int z, ChunkWithTileStates1_12 entry) throws GenerationNotAllowedException {
+        if (entry.chunk == null) {
+            return this.registry().state2id(Blocks.AIR.getDefaultState());
+        }
         if (entry.tileStates != null) {
             IBlockState teState = entry.tileStates.get(IC2BlockCompat1_12.packLocalPos(x, y, z));
             if (teState != null) {
@@ -83,17 +88,22 @@ public class PrefetchedChunksFBlockLevel1_12 extends AbstractPrefetchedChunksExa
 
     @Override
     protected int getBiome(int x, int y, int z, ChunkWithTileStates1_12 entry) throws GenerationNotAllowedException {
-        Recycler<BlockPos.MutableBlockPos> recycler = Util1_12.MUTABLEBLOCKPOS_RECYCLER.get();
-        BlockPos.MutableBlockPos pos = recycler.allocate().setPos(x, y, z);
-
-        int biome = this.registry().biome2id(entry.chunk.getBiome(pos, null));
-
-        recycler.release(pos);
-        return biome;
+        if (entry.chunk == null) {
+            return this.registry().biome2id(Biomes.PLAINS);
+        }
+        //Read biome array directly instead of Chunk#getBiome(pos, null): if a chunk has an uninitialized biome entry
+        //  (0xFF / -1, e.g. Valkyrien Skies shipyard chunks or synthetic chunks), Chunk#getBiome would dereference the
+        //  null BiomeProvider and throw NPE (and passing World#getBiomeProvider() is unsafe off-thread due to IntCache).
+        int rawId = entry.chunk.getBiomeArray()[(z & 0xF) << 4 | (x & 0xF)] & 0xFF;
+        Biome biome = rawId == 255 ? Biomes.PLAINS : FastRegistry.getBiome(rawId, Biomes.PLAINS);
+        return this.registry().biome2id(biome);
     }
 
     @Override
     protected byte getLight(int x, int y, int z, ChunkWithTileStates1_12 entry) throws GenerationNotAllowedException {
+        if (entry.chunk == null) {
+            return BlockLevelConstants.packLight(EnumSkyBlock.SKY.defaultLightValue, EnumSkyBlock.BLOCK.defaultLightValue);
+        }
         Recycler<BlockPos.MutableBlockPos> recycler = Util1_12.MUTABLEBLOCKPOS_RECYCLER.get();
         BlockPos.MutableBlockPos pos = recycler.allocate().setPos(x, y, z);
 
@@ -119,7 +129,8 @@ public class PrefetchedChunksFBlockLevel1_12 extends AbstractPrefetchedChunksExa
         } else {
             //this is gross, i'd rather have it throw an exception than having to load the chunk. unfortunately, Block#getActualBlockState may have to access the state of
             //  a neighboring block, which may not have been prefetched. however, since we NEED to know the real block state at the position, we're forced to load the chunk...
-            return this.getOrLoadChunk(pos.getX(), pos.getY(), pos.getZ()).chunk.getBlockState(pos);
+            Chunk chunk = this.getOrLoadChunk(pos.getX(), pos.getY(), pos.getZ()).chunk;
+            return chunk != null ? chunk.getBlockState(pos) : Blocks.AIR.getDefaultState();
         }
     }
 
