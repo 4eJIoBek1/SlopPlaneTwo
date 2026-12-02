@@ -49,8 +49,7 @@ import static net.daporkchop.fp2.core.engine.EngineConstants.*;
  * Rough voxel generator for the default vanilla overworld ({@code ChunkGeneratorOverworld}).
  * <p>
  * Emulates vanilla's heightmap density directly at coarse resolution (like {@code CWGVoxelGenerator1_12} does for
- * CubicWorldGen): structures, caves, trees and per-biome surface replacement are intentionally ignored, only the
- * base stone shape, water level and top-block coloring are reproduced.
+ * CubicWorldGen), overlaid with procedural biome-aware trees/canopy and vanilla surface structure silhouettes.
  *
  * @author DaPorkchop_
  */
@@ -123,19 +122,32 @@ public class VanillaRoughGenerator1_12 extends AbstractDualContouringRoughVoxelG
             return this.registry().state2id(Blocks.WATER.getDefaultState());
         }
 
-        //upward-facing surfaces get the biome's top block (grass/sand/...) so far terrain has roughly correct colors,
+        //explicit per-voxel overrides from rough structures, individual trees (L0..L2), or L3 canopy
+        int override = ctx.getStateOverride(blockX, blockY, blockZ, density0, density1, edge);
+        if (override != 0) {
+            return override;
+        }
+
+        //upward-facing surfaces get the biome's top block (or coarse-LOD forest canopy leaves on L4+),
         //  steep transitions get filler block (dirt/sandstone/...), and sheer cliffs/overhangs remain stone.
         //the raw density gradient points towards increasing density (downwards into solid ground at a surface),
         //  so an upward-exposed surface has ny < 0 (i.e. -ny > 0).
         if (ny < 0.0d) {
+            double horizSq = nx * nx + nz * nz;
+            double vert = -ny;
+            double vertSq = vert * vert;
+
+            if (vertSq >= 0.40d * horizSq) {
+                int canopyState = ctx.getCanopyState(blockX, blockZ);
+                if (canopyState != 0) {
+                    return canopyState;
+                }
+            }
+
             Biome biome = (Biome) this.registry().id2biome(ctx.getBiome(blockX, blockZ));
             if (biome != null) {
                 IBlockState top = ((ATBiome1_12) biome).getTopBlock();
                 IBlockState filler = ((ATBiome1_12) biome).getFillerBlock();
-
-                double horizSq = nx * nx + nz * nz;
-                double vert = -ny;
-                double vertSq = vert * vert;
 
                 if (vertSq >= 1.0d * horizSq) { //gentle/moderate slopes up to 45 degrees: biome topBlock (grass/sand)
                     if (top != null) {
@@ -159,10 +171,11 @@ public class VanillaRoughGenerator1_12 extends AbstractDualContouringRoughVoxelG
 
     @Override
     protected void populateVoxelBlockData(int blockX, int blockY, int blockZ, int level, double nx, double ny, double nz, TileData data, VanillaRoughContext1_12 ctx) {
+        int blockLight = ctx.isSeaLanternNear(blockX, blockY, blockZ) ? 15 : 0;
         blockY++;
 
         int seaLevel = this.seaLevel() >> level << level; //truncate lower bits in order to scale the sea level to the current zoom level
-        data.light = BlockLevelConstants.packLight(blockY < seaLevel ? max(15 - (seaLevel - blockY) * 3, 0) : 15, 0);
+        data.light = BlockLevelConstants.packLight(blockY < seaLevel ? max(15 - (seaLevel - blockY) * 3, 0) : 15, blockLight);
         data.biome = ctx.getBiome(blockX, blockZ);
     }
 }

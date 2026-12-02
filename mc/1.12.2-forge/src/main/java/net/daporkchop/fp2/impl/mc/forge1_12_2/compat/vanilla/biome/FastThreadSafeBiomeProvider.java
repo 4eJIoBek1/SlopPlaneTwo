@@ -129,7 +129,11 @@ public class FastThreadSafeBiomeProvider implements IBiomeProvider {
         int[] tempBiomes = alloc.atLeast(sq(size) * sq(smoothDiameter));
         try {
             //generate biomes on generation layer at low resolution
-            this.generationLayer.multiGetGrids(alloc, (x >> GTH_SHIFT) - smoothRadius, (z >> GTH_SHIFT) - smoothRadius, smoothDiameter, 1 << (level - GTH_SHIFT), 0, size, tempBiomes);
+            if (size == 1) {
+                this.generationLayer.getGrid(alloc, (x >> GTH_SHIFT) - smoothRadius, (z >> GTH_SHIFT) - smoothRadius, smoothDiameter, smoothDiameter, tempBiomes);
+            } else {
+                this.generationLayer.multiGetGrids(alloc, (x >> GTH_SHIFT) - smoothRadius, (z >> GTH_SHIFT) - smoothRadius, smoothDiameter, 1 << (level - GTH_SHIFT), 0, size, tempBiomes);
+            }
 
             //copy biomes into output array
             for (int inIdx = centerOffset, outIdx = 0, dx = 0; dx < size; dx++) {

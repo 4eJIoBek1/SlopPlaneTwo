@@ -31,27 +31,31 @@ import net.minecraft.world.gen.ChunkGeneratorSettings;
 import net.minecraft.world.gen.NoiseGeneratorOctaves;
 import net.minecraft.world.gen.NoiseGeneratorPerlin;
 
+import java.util.Arrays;
 import java.util.Random;
 
+import static java.lang.Math.*;
 import static net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.VanillaTerrainGenConstants1_12.*;
 import static net.daporkchop.lib.common.math.PMath.*;
 import static net.daporkchop.lib.common.util.PValidation.*;
 
 /**
- * Holds the initialized state for a vanilla {@code ChunkGeneratorOverworld} emulation context.
+ * Holds the initialized state for a vanilla {@code ChunkGeneratorOverworld} emulation context,
+ * including procedural biome-aware trees, far-LOD forest canopy, and vanilla surface/visible structure silhouettes.
  * <p>
- * Not thread-safe. Mirrors {@code CWGContext1_12}, but uses vanilla's own {@link NoiseGeneratorOctaves} instances
- * (created with the same seed and in the same order as {@code ChunkGeneratorOverworld} does) instead of reimplementing
- * the noise. This deliberately avoids touching the generator's private fields, at the cost of not picking up noises
- * replaced by other mods through {@code InitNoiseGensEvent} (acceptable for default generation).
+ * Not thread-safe (owned by a thread-local in {@link VanillaRoughGenerator1_12}).
  *
  * @author DaPorkchop_
  */
 public class VanillaRoughContext1_12 {
     public final int size;
     public final int[] biomes; //fp2 biome ids
+    public final int[] vanillaBiomes; //raw vanilla biome ids
 
     protected final FGameRegistry registry;
+    protected final VanillaRoughStates1_12 states;
+    protected final VanillaRoughStructures1_12 structures;
+    protected final VanillaRoughTrees1_12 trees;
 
     protected final IBiomeProvider biomeProvider;
     protected final BiomeWeightHelper weightHelper;
@@ -70,9 +74,7 @@ public class VanillaRoughContext1_12 {
     //vanilla's y lattice has 33 nodes (y indices 0..32)
     protected static final int COLUMN_NODES = 33;
 
-    //lowest detail level for which the raw density field is replaced by a signed height field. at finer levels the
-    //  sampling grid still resolves the (strongly non-linear) density profile around the surface, and the raw values
-    //  are bit-exact (levels 0..3 sample every vanilla y lattice node), so we keep them there.
+    //lowest detail level for which the raw density field is replaced by a signed height field.
     protected static final int HEIGHT_FIELD_LEVEL = 4;
 
     //reusable bulk noise regions (grid space)
@@ -86,19 +88,51 @@ public class VanillaRoughContext1_12 {
     protected int regionGZ0;
     protected int regionHStride; //column spacing in vanilla lattice units (1, or step/4 for level >= GTH_SHIFT)
     protected final double[] colBuf = new double[COLUMN_NODES]; //scratch for a single column of octave noise
-    protected double[] columnHeights = new double[0]; //per-column surface heights (height-field mode)
+    protected double[] columnHeights; //per-column surface heights (size * size)
     protected int[] nodeBiomes = new int[0];
 
-    //current initialization position (block space)
+    //Per-lattice-point block state overrides for trees & structures (size^3)
+    protected final int[] stateOverride;
+    protected boolean hasStateOverrides;
+    protected boolean hasSeaLanterns;
+
+    //Coarse-LOD (level >= 3) forest canopy height & leaf state per column (size * size)
+    protected final double[] canopyHeights;
+    protected final int[] canopyStates;
+    protected boolean hasCanopy;
+
+    //Single-column scratch & small cache for exact surfaceY queries outside the current tile's noise region
+    private static final int SURF_CACHE_SIZE = 512;
+    private static final int SURF_CACHE_MASK = SURF_CACHE_SIZE - 1;
+    private final long[] surfCacheKeys = new long[SURF_CACHE_SIZE];
+    private final boolean[] surfCacheValid = new boolean[SURF_CACHE_SIZE];
+    private final double[] surfCacheVals = new double[SURF_CACHE_SIZE];
+    private final int[] singleBiomeScratch = new int[1];
+    private final int[] singleSmoothBiomes;
+    private final double[] singleHeightScratch = new double[1];
+    private final double[] singleVarScratch = new double[1];
+    private final double[] singleDepthScratch = new double[1];
+    private final double[] singleMinBuf = new double[COLUMN_NODES];
+    private final double[] singleMaxBuf = new double[COLUMN_NODES];
+    private final double[] singleMainBuf = new double[COLUMN_NODES];
+
+    //current initialization position (block space, includes CACHE_MIN padding)
     protected int baseX;
+    protected int baseY;
     protected int baseZ;
     protected int level = -1;
 
     public VanillaRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size) {
         this.size = notNegative(size, "size");
         this.biomes = new int[this.size * this.size];
+        this.vanillaBiomes = new int[this.size * this.size];
+        this.columnHeights = new double[this.size * this.size];
+        this.stateOverride = new int[this.size * this.size * this.size];
+        this.canopyHeights = new double[this.size * this.size];
+        this.canopyStates = new int[this.size * this.size];
 
         this.registry = registry;
+        this.states = new VanillaRoughStates1_12(registry);
 
         String generatorOptions = world.getWorldInfo().getGeneratorOptions();
         this.settings = ChunkGeneratorSettings.Factory.jsonToFactory(generatorOptions).build();
@@ -108,18 +142,28 @@ public class VanillaRoughContext1_12 {
                 this.settings.biomeDepthOffSet, this.settings.biomeDepthWeight,
                 this.settings.biomeScaleOffset, this.settings.biomeScaleWeight,
                 2);
+        this.singleSmoothBiomes = new int[this.weightHelper.smoothDiameter() * this.weightHelper.smoothDiameter()];
+
+        long seed = world.getSeed();
+        int seaLevel = world.getSeaLevel();
+        boolean mapFeatures = world.getWorldInfo().isMapFeaturesEnabled();
+        this.structures = new VanillaRoughStructures1_12(
+                seed, seaLevel, mapFeatures,
+                this.settings.useVillages, this.settings.useTemples,
+                this.settings.useMonuments, this.settings.useMansions,
+                this.states, this.biomeProvider);
+        this.trees = new VanillaRoughTrees1_12(seed, seaLevel, this.states);
 
         //create our own noise generators with the world seed, in EXACTLY the same order as
-        //  ChunkGeneratorOverworld's constructor does. The surface/scale/forest generators are unused for density,
-        //  but they must still be created to keep the Random sequence identical for depthNoise.
-        Random rand = new Random(world.getSeed());
+        //  ChunkGeneratorOverworld's constructor does.
+        Random rand = new Random(seed);
         this.minLimitNoise = new NoiseGeneratorOctaves(rand, 16);
         this.maxLimitNoise = new NoiseGeneratorOctaves(rand, 16);
         this.mainNoise = new NoiseGeneratorOctaves(rand, 8);
-        new NoiseGeneratorPerlin(rand, 4); //surfaceNoise (only used by replaceBiomeBlocks, skip output)
-        new NoiseGeneratorOctaves(rand, 10); //scaleNoise (unused in 1.12.2 heightmap)
+        new NoiseGeneratorPerlin(rand, 4); //surfaceNoise
+        new NoiseGeneratorOctaves(rand, 10); //scaleNoise
         this.depthNoise = new NoiseGeneratorOctaves(rand, 16);
-        new NoiseGeneratorOctaves(rand, 8); //forestNoise (unused in 1.12.2 heightmap)
+        new NoiseGeneratorOctaves(rand, 8); //forestNoise
 
         this.heights = new double[this.size * this.size];
         this.variations = new double[this.size * this.size];
@@ -145,19 +189,21 @@ public class VanillaRoughContext1_12 {
         int hStep = 1 << level;
         int spanBlocks = (this.size - 1) * hStep;
 
-        // 1. Биомы для раскраски вокселей (в сетке тайла size x size)
+        // 1. Biomes for voxel coloring (size x size grid)
         this.biomeProvider.generateBiomesAndWeightedHeightsVariations(
                 baseX, baseZ, level, this.size, this.biomes,
                 this.heights = ensureCapacity(this.heights, this.size * this.size),
                 this.variations = ensureCapacity(this.variations, this.size * this.size),
                 this.weightHelper);
 
-        //convert biome IDs to fp2 IDs
+        //save raw vanilla biome IDs and convert this.biomes to FP2 IDs
         for (int i = 0; i < this.size * this.size; i++) {
-            this.biomes[i] = this.registry.biome2id(FastRegistry.getBiome(this.biomes[i]));
+            int rawId = this.biomes[i];
+            this.vanillaBiomes[i] = rawId;
+            this.biomes[i] = this.registry.biome2id(FastRegistry.getBiome(rawId));
         }
 
-        // 2. Точная решётка узлов 4x4 (мировые координаты узлов, НЕ зависящие от сдвига baseX = -1)
+        // 2. Exact 4x4 lattice nodes
         if (level >= GTH_SHIFT) {
             this.regionGX0 = Math.floorDiv(baseX, GTH_SIZE);
             this.regionGZ0 = Math.floorDiv(baseZ, GTH_SIZE);
@@ -181,7 +227,7 @@ public class VanillaRoughContext1_12 {
                     this.nodeBiomes, this.heights, this.variations, this.weightHelper);
         }
 
-        // 3. Вычисляем depthShaped напрямую в узлах решётки (regionNX x regionNZ)
+        // 3. depthShaped at lattice nodes (regionNX x regionNZ)
         int nodeCount = this.regionNX * this.regionNZ;
         this.depthShaped = ensureCapacity(this.depthShaped, nodeCount);
         int s = this.regionHStride;
@@ -201,11 +247,194 @@ public class VanillaRoughContext1_12 {
                 this.depthShaped[i] = shapeDepth(depthRaw[i]);
             }
         }
+
+        // 4. Generate full 33-node 3D noise columns ONCE per (baseX, baseZ, level)
+        //    (reused across all 16 vertical L0 tiles in batchGenerationGroup, and needed for exact surface heights)
+        this.regionNY = COLUMN_NODES;
+        double coordScale = this.settings.coordinateScale;
+        double heightScale = this.settings.heightScale;
+        double mainScaleX = this.settings.coordinateScale / this.settings.mainNoiseScaleX;
+        double mainScaleY = this.settings.heightScale / this.settings.mainNoiseScaleY;
+        double mainScaleZ = this.settings.coordinateScale / this.settings.mainNoiseScaleZ;
+
+        this.minRegion = ensureCapacity(this.minRegion, nodeCount * COLUMN_NODES);
+        this.maxRegion = ensureCapacity(this.maxRegion, nodeCount * COLUMN_NODES);
+        this.mainRegion = ensureCapacity(this.mainRegion, nodeCount * COLUMN_NODES);
+
+        for (int ix = 0; ix < this.regionNX; ix++) {
+            int gx = this.regionGX0 + ix * this.regionHStride;
+            for (int iz = 0; iz < this.regionNZ; iz++) {
+                int gz = this.regionGZ0 + iz * this.regionHStride;
+                int idx = (ix * this.regionNZ + iz) * COLUMN_NODES;
+
+                this.minLimitNoise.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
+                System.arraycopy(this.colBuf, 0, this.minRegion, idx, COLUMN_NODES);
+                this.maxLimitNoise.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
+                System.arraycopy(this.colBuf, 0, this.maxRegion, idx, COLUMN_NODES);
+                this.mainNoise.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, mainScaleX, mainScaleY, mainScaleZ);
+                System.arraycopy(this.colBuf, 0, this.mainRegion, idx, COLUMN_NODES);
+            }
+        }
+
+        // 5. Compute exact per-column surface heights
+        this.computeColumnHeights(this.settings.baseSize, this.settings.stretchY, this.settings.lowerLimitScale, this.settings.upperLimitScale);
+
+        // 6. Prepare structures & trees/canopy for this tile column
+        this.structures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
+
+        this.hasCanopy = false;
+        if (level <= 2) {
+            this.trees.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this, this.structures);
+        } else {
+            //Precompute coarse-LOD forest canopy per column
+            for (int dx = 0; dx < this.size; dx++) {
+                int wx = baseX + (dx << level);
+                for (int dz = 0; dz < this.size; dz++) {
+                    int wz = baseZ + (dz << level);
+                    int colIdx = dx * this.size + dz;
+                    double surf = this.columnHeights[colIdx];
+                    if (surf > -500.0d && !this.structures.excludesTrees(wx, wz)) {
+                        int rawBiome = this.vanillaBiomes[colIdx];
+                        double ch = this.trees.canopyHeight(rawBiome, wx, wz, surf);
+                        this.canopyHeights[colIdx] = ch;
+                        if (ch > 0.0d) {
+                            this.canopyStates[colIdx] = this.trees.canopyLeafState(rawBiome, wx, wz);
+                            this.hasCanopy = true;
+                        } else {
+                            this.canopyStates[colIdx] = 0;
+                        }
+                    } else {
+                        this.canopyHeights[colIdx] = 0.0d;
+                        this.canopyStates[colIdx] = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Samples the generation-layer (4-block lattice) vanilla biome ID at world position {@code (wx, wz)}.
+     * Consistent across tile boundaries.
+     */
+    public int sampleNodeBiome(int wx, int wz) {
+        int gx = Math.floorDiv(wx, GTH_SIZE);
+        int gz = Math.floorDiv(wz, GTH_SIZE);
+        if (this.level >= 0 && this.regionHStride == 1) {
+            int nx = gx - this.regionGX0;
+            int nz = gz - this.regionGZ0;
+            if (nx >= 0 && nx < this.regionNX && nz >= 0 && nz < this.regionNZ) {
+                return this.level == GTH_SHIFT
+                        ? this.vanillaBiomes[nx * this.regionNZ + nz]
+                        : this.nodeBiomes[nx * this.regionNZ + nz];
+            }
+        }
+        this.biomeProvider.generateBiomes(gx << GTH_SHIFT, gz << GTH_SHIFT, GTH_SHIFT, 1, this.singleBiomeScratch);
+        return this.singleBiomeScratch[0];
+    }
+
+    /**
+     * Computes the exact vanilla lattice surface height at {@code (wx, wz)} independent of the current tile bounds.
+     * Uses the already-computed noise region when in-bounds, or a small cached single-column evaluator when out-of-bounds.
+     */
+    public double sampleExactSurfaceY(int wx, int wz) {
+        int gx = Math.floorDiv(wx, GTH_SIZE);
+        int gz = Math.floorDiv(wz, GTH_SIZE);
+
+        //Fast path: column already computed in current tile's noise region (level <= GTH_SHIFT has regionHStride == 1)
+        if (this.level >= 0 && this.regionHStride == 1) {
+            int nx = gx - this.regionGX0;
+            int nz = gz - this.regionGZ0;
+            if (nx >= 0 && nx < this.regionNX && nz >= 0 && nz < this.regionNZ) {
+                return this.surfaceHeightFromRegionNode(nx, nz);
+            }
+        }
+
+        //Check per-context single-column cache
+        long key = (((long) gx) << 32) | (gz & 0xFFFFFFFFL);
+        int slot = (int) ((key ^ (key >>> 33)) * 0xff51afd7ed558ccdL >>> 33) & SURF_CACHE_MASK;
+        if (this.surfCacheValid[slot] && this.surfCacheKeys[slot] == key) {
+            return this.surfCacheVals[slot];
+        }
+
+        //Evaluate single vanilla lattice column (gx, gz)
+        int smoothRadius = this.weightHelper.smoothRadius();
+        int smoothDiameter = this.weightHelper.smoothDiameter();
+        this.biomeProvider.generateBiomes(
+                (gx - smoothRadius) << GTH_SHIFT, (gz - smoothRadius) << GTH_SHIFT, GTH_SHIFT, smoothDiameter,
+                this.singleSmoothBiomes);
+        this.weightHelper.compute(this.singleSmoothBiomes, 0, smoothDiameter, this.singleHeightScratch, this.singleVarScratch, 0);
+        this.depthNoise.generateNoiseOctaves(
+                this.singleDepthScratch, gx, gz, 1, 1,
+                this.settings.depthNoiseScaleX, this.settings.depthNoiseScaleZ, this.settings.depthNoiseScaleExponent);
+
+        double coordScale = this.settings.coordinateScale;
+        double heightScale = this.settings.heightScale;
+        double mainScaleX = this.settings.coordinateScale / this.settings.mainNoiseScaleX;
+        double mainScaleY = this.settings.heightScale / this.settings.mainNoiseScaleY;
+        double mainScaleZ = this.settings.coordinateScale / this.settings.mainNoiseScaleZ;
+
+        this.minLimitNoise.generateNoiseOctaves(this.singleMinBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
+        this.maxLimitNoise.generateNoiseOctaves(this.singleMaxBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
+        this.mainNoise.generateNoiseOctaves(this.singleMainBuf, gx, 0, gz, 1, COLUMN_NODES, 1, mainScaleX, mainScaleY, mainScaleZ);
+
+        double variation = this.singleVarScratch[0] * 0.9d + 0.1d;
+        double height = (this.singleHeightScratch[0] * 4.0d - 1.0d) / 8.0d;
+        double d8 = (height + shapeDepth(this.singleDepthScratch[0]) * 0.2d) * this.settings.baseSize / 8.0d;
+        double d0 = this.settings.baseSize + d8 * 4.0d;
+        double stretchY = this.settings.stretchY;
+        double lowerScale = this.settings.lowerLimitScale;
+        double upperScale = this.settings.upperLimitScale;
+
+        int lastNy = COLUMN_NODES - 1;
+        int ny = lastNy;
+        double val0 = evalNodeDensity(this.singleMinBuf[ny], this.singleMaxBuf[ny], this.singleMainBuf[ny], ny, d0, variation, stretchY, lowerScale, upperScale);
+        while (val0 <= 0.0d && ny > 0) {
+            ny--;
+            val0 = evalNodeDensity(this.singleMinBuf[ny], this.singleMaxBuf[ny], this.singleMainBuf[ny], ny, d0, variation, stretchY, lowerScale, upperScale);
+        }
+
+        double h;
+        if (val0 <= 0.0d) {
+            h = -1000.0d;
+        } else if (ny == lastNy) {
+            h = (lastNy + 1) * GTV_SIZE;
+        } else {
+            double val1 = evalNodeDensity(this.singleMinBuf[ny + 1], this.singleMaxBuf[ny + 1], this.singleMainBuf[ny + 1], ny + 1, d0, variation, stretchY, lowerScale, upperScale);
+            double t = val0 - val1 > 0.0d ? val0 / (val0 - val1) : 0.0d;
+            h = (ny + t) * GTV_SIZE;
+        }
+
+        this.surfCacheKeys[slot] = key;
+        this.surfCacheValid[slot] = true;
+        this.surfCacheVals[slot] = h;
+        return h;
+    }
+
+    private double surfaceHeightFromRegionNode(int nx, int nz) {
+        double baseSize = this.settings.baseSize;
+        double stretchY = this.settings.stretchY;
+        double lowerScale = this.settings.lowerLimitScale;
+        double upperScale = this.settings.upperLimitScale;
+
+        int lastNy = this.regionNY - 1;
+        int ny = lastNy;
+        double d0 = this.nodeDensity(nx, ny, nz, baseSize, stretchY, lowerScale, upperScale);
+        while (d0 <= 0.0d && ny > 0) {
+            d0 = this.nodeDensity(nx, --ny, nz, baseSize, stretchY, lowerScale, upperScale);
+        }
+        if (d0 <= 0.0d) {
+            return -1000.0d;
+        } else if (ny == lastNy) {
+            return (lastNy + 1) * GTV_SIZE;
+        } else {
+            double d1 = this.nodeDensity(nx, ny + 1, nz, baseSize, stretchY, lowerScale, upperScale);
+            double t = d0 - d1 > 0.0d ? d0 / (d0 - d1) : 0.0d;
+            return (ny + t) * GTV_SIZE;
+        }
     }
 
     /**
      * Returns the estimated surface height for the given column in block coordinates.
-     * Evaluates in O(1) time without looping.
      */
     public double columnHeight(int blockX, int blockZ) {
         if (this.columnHeights != null && this.columnHeights.length >= this.size * this.size) {
@@ -216,25 +445,75 @@ public class VanillaRoughContext1_12 {
                 return h;
             }
         }
-
-        int colIdx;
-        if (this.level >= GTH_SHIFT) {
-            int nx = clamp((blockX - this.baseX) >> this.level, 0, this.size - 1);
-            int nz = clamp((blockZ - this.baseZ) >> this.level, 0, this.size - 1);
-            colIdx = nx * this.regionNZ + nz;
-        } else {
-            int nx = clamp(floorI((double) blockX / GTH_SIZE - this.regionGX0), 0, this.regionNX - 1);
-            int nz = clamp(floorI((double) blockZ / GTH_SIZE - this.regionGZ0), 0, this.regionNZ - 1);
-            colIdx = nx * this.regionNZ + nz;
-        }
-
-        if (colIdx >= 0 && colIdx < this.heights.length && colIdx < this.depthShaped.length) {
-            double height = (this.heights[colIdx] * 4.0d - 1.0d) / 8.0d;
-            double d8 = (height + this.depthShaped[colIdx] * 0.2d) * this.settings.baseSize / 8.0d;
-            double d0 = this.settings.baseSize + d8 * 4.0d;
-            return d0 * GTV_SIZE;
-        }
         return 64.0d;
+    }
+
+    /**
+     * Returns the overridden FP2 block state ID for the solid corner of the given renderable face edge,
+     * or {@code 0} if no tree/structure override exists there.
+     */
+    public int getStateOverride(int blockX, int blockY, int blockZ, double density0, double density1, int faceEdge) {
+        if (!this.hasStateOverrides) {
+            return 0;
+        }
+        int ux = (blockX - this.baseX) >> this.level;
+        int uy = (blockY - this.baseY) >> this.level;
+        int uz = (blockZ - this.baseZ) >> this.level;
+        boolean c1Solid = density1 > density0;
+
+        int sx;
+        int sy;
+        int sz;
+        if (faceEdge == 0) {
+            sx = ux + (c1Solid ? 1 : 0);
+            sy = uy + 1;
+            sz = uz + 1;
+        } else if (faceEdge == 1) {
+            sx = ux + 1;
+            sy = uy + (c1Solid ? 1 : 0);
+            sz = uz + 1;
+        } else {
+            sx = ux + 1;
+            sy = uy + 1;
+            sz = uz + (c1Solid ? 1 : 0);
+        }
+        if (sx < 0 || sx >= this.size || sy < 0 || sy >= this.size || sz < 0 || sz >= this.size) {
+            return 0;
+        }
+        return this.stateOverride[(sx * this.size + sy) * this.size + sz];
+    }
+
+    /**
+     * Returns {@code true} if any corner of the voxel at {@code (blockX, blockY, blockZ)} is a sea lantern override.
+     */
+    public boolean isSeaLanternNear(int blockX, int blockY, int blockZ) {
+        if (!this.hasSeaLanterns) {
+            return false;
+        }
+        int ux = (blockX - this.baseX) >> this.level;
+        int uy = (blockY - this.baseY) >> this.level;
+        int uz = (blockZ - this.baseZ) >> this.level;
+        if (ux < 0 || ux + 1 >= this.size || uy < 0 || uy + 1 >= this.size || uz < 0 || uz + 1 >= this.size) {
+            return false;
+        }
+        int lantern = this.states.seaLantern;
+        int s = this.size;
+        return this.stateOverride[((ux + 1) * s + (uy + 1)) * s + (uz + 1)] == lantern
+                || this.stateOverride[(ux * s + (uy + 1)) * s + (uz + 1)] == lantern
+                || this.stateOverride[((ux + 1) * s + uy) * s + (uz + 1)] == lantern
+                || this.stateOverride[((ux + 1) * s + (uy + 1)) * s + uz] == lantern;
+    }
+
+    /**
+     * Returns the coarse-LOD forest canopy leaf state for {@code (blockX, blockZ)}, or {@code 0} if none.
+     */
+    public int getCanopyState(int blockX, int blockZ) {
+        if (!this.hasCanopy || this.level < HEIGHT_FIELD_LEVEL) {
+            return 0;
+        }
+        int dx = clamp((blockX - this.baseX) >> this.level, 0, this.size - 1);
+        int dz = clamp((blockZ - this.baseZ) >> this.level, 0, this.size - 1);
+        return this.canopyStates[dx * this.size + dz];
     }
 
     protected static double shapeDepth(double raw) {
@@ -259,38 +538,6 @@ public class VanillaRoughContext1_12 {
         return d7;
     }
 
-    protected static double sampleBilinear(@NonNull double[] region, int nx, int nz, double fx, double fz) {
-        int x0 = (int) Math.floor(fx);
-        int z0 = (int) Math.floor(fz);
-        double tx = fx - x0;
-        double tz = fz - z0;
-
-        if (x0 < 0) {
-            x0 = 0;
-            tx = 0.0d;
-        } else if (x0 >= nx - 1) {
-            x0 = nx - 2;
-            tx = 1.0d;
-        }
-        if (z0 < 0) {
-            z0 = 0;
-            tz = 0.0d;
-        } else if (z0 >= nz - 1) {
-            z0 = nz - 2;
-            tz = 1.0d;
-        }
-
-        //x-major layout: index = x * nz + z
-        double v00 = region[x0 * nz + z0];
-        double v01 = region[x0 * nz + z0 + 1];
-        double v10 = region[(x0 + 1) * nz + z0];
-        double v11 = region[(x0 + 1) * nz + z0 + 1];
-
-        double v0 = v00 + (v01 - v00) * tz;
-        double v1 = v10 + (v11 - v10) * tz;
-        return v0 + (v1 - v0) * tx;
-    }
-
     protected int biomeIndex(int x, int z) {
         return ((x - this.baseX) >> this.level) * this.size + ((z - this.baseZ) >> this.level);
     }
@@ -300,69 +547,32 @@ public class VanillaRoughContext1_12 {
     }
 
     /**
-     * Generates a 3d grid of densities.
-     * <p>
-     * The generated region will be a cube with a side length of {@link #size}, and the lowest point is at
-     * ({@link #baseX}, {@code baseY}, {@link #baseZ}) in blocks (including cache padding).
-     *
-     * @param out   the array to write the generated density values to
-     * @param baseY the base Y coordinate (in blocks, already includes cache padding)
+     * Generates a 3d grid of densities (base terrain + structures + trees/canopy).
      */
     public void get3d(@NonNull double[] out, int baseY) {
+        this.baseY = baseY;
+        this.hasStateOverrides = false;
+        this.hasSeaLanterns = false;
+
         int level = this.level;
         int step = 1 << level;
         int size = this.size;
-
         int minBlockX = this.baseX;
         int minBlockY = baseY;
         int minBlockZ = this.baseZ;
-        int spanBlocks = (size - 1) * step;
+        int maxBlockY = minBlockY + ((size - 1) << level);
 
-        //Vanilla always samples the min/max/main noises on the native lattice: columns every 4 blocks, y nodes
-        //  every 8 blocks, with the y index run starting at 0 (the full run is 5*33*5 nodes per chunk). The y run
-        //  MUST start at 0 (and not at the first node we actually need) because NoiseGeneratorImproved keeps a
-        //  per-column cache of x-interpolated corner gradients which is only refreshed when floor(y) changes: the
-        //  values at a node depend on the entire run prefix. Sampling a shifted or shortened run silently produces
-        //  different (wrong) values. Columns are independent of each other, so one vanilla run per column is safe.
-        //for coarse levels the raw density field can no longer be resolved by the (very sparse) sampling grid: the
-        //  first solid node sits tens or hundreds of blocks below the real surface, and the linear interpolation done by
-        //  the dual contouring mesher then places the surface far too high, producing phantom "sheets" in the sky.
-        //  instead use a signed height field (surface height minus block Y) so the zero crossing lands exactly on the
-        //  per-column surface.
         boolean heightField = level >= HEIGHT_FIELD_LEVEL;
 
-        //y run prefix: 0..(highest needed node + 1), capped at the vanilla length. The region must always cover at
-        //  least two nodes (nothing can be interpolated on a single node), which can happen for tiles far below y=0.
-        //in height-field mode the full column profile is always needed to locate the surface.
-        this.regionNY = heightField
-                ? COLUMN_NODES
-                : Math.max(Math.min(((minBlockY + spanBlocks) >> GTV_SHIFT) + 2, COLUMN_NODES), 2);
-
-        double coordScale = this.settings.coordinateScale;
-        double heightScale = this.settings.heightScale;
-        //the main noise scales are computed with float arithmetic in vanilla (f / 80.0f etc.), do NOT widen to
-        //  double before dividing!
-        double mainScaleX = this.settings.coordinateScale / this.settings.mainNoiseScaleX;
-        double mainScaleY = this.settings.heightScale / this.settings.mainNoiseScaleY;
-        double mainScaleZ = this.settings.coordinateScale / this.settings.mainNoiseScaleZ;
-
-        this.minRegion = ensureCapacity(this.minRegion, this.regionNX * this.regionNZ * this.regionNY);
-        this.maxRegion = ensureCapacity(this.maxRegion, this.regionNX * this.regionNZ * this.regionNY);
-        this.mainRegion = ensureCapacity(this.mainRegion, this.regionNX * this.regionNZ * this.regionNY);
-
-        for (int ix = 0; ix < this.regionNX; ix++) {
-            int gx = this.regionGX0 + ix * this.regionHStride;
-            for (int iz = 0; iz < this.regionNZ; iz++) {
-                int gz = this.regionGZ0 + iz * this.regionHStride;
-                int idx = (ix * this.regionNZ + iz) * this.regionNY;
-
-                this.minLimitNoise.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, this.regionNY, 1, coordScale, heightScale, coordScale);
-                System.arraycopy(this.colBuf, 0, this.minRegion, idx, this.regionNY);
-                this.maxLimitNoise.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, this.regionNY, 1, coordScale, heightScale, coordScale);
-                System.arraycopy(this.colBuf, 0, this.maxRegion, idx, this.regionNY);
-                this.mainNoise.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, this.regionNY, 1, mainScaleX, mainScaleY, mainScaleZ);
-                System.arraycopy(this.colBuf, 0, this.mainRegion, idx, this.regionNY);
+        if (heightField) {
+            this.fillHeightField(out, minBlockY, level, size);
+            if (this.structures.overlapsY(minBlockY, maxBlockY)) {
+                Arrays.fill(this.stateOverride, 0);
+                this.hasStateOverrides = true;
+                this.hasSeaLanterns = this.structures.hasSeaLanterns();
+                this.structures.applyStructures(out, this.stateOverride, this.columnHeights, minBlockX, minBlockY, minBlockZ, level, size);
             }
+            return;
         }
 
         double upperScale = this.settings.upperLimitScale;
@@ -370,16 +580,11 @@ public class VanillaRoughContext1_12 {
         double baseSize = this.settings.baseSize;
         double stretchY = this.settings.stretchY;
 
-        if (heightField) {
-            this.fillHeightField(out, minBlockY, level, size, baseSize, stretchY, lowerScale, upperScale);
-            return;
-        }
-
         for (int i = 0, dx = 0; dx < size; dx++) {
             int blockX = minBlockX + (dx << level);
             int nx0;
             double tx;
-            if (level >= GTH_SHIFT) { //samples coincide with the generated columns
+            if (level >= GTH_SHIFT) {
                 nx0 = dx;
                 tx = 0.0d;
             } else {
@@ -390,7 +595,7 @@ public class VanillaRoughContext1_12 {
             if (nx0 < 0) {
                 nx0 = 0;
                 tx = 0.0d;
-            } else if (nx0 >= this.regionNX - 1) { //the last sample is the far edge of the grid, interpolate on the last cell
+            } else if (nx0 >= this.regionNX - 1) {
                 nx0 = this.regionNX - 2;
                 tx = 1.0d;
             }
@@ -426,11 +631,6 @@ public class VanillaRoughContext1_12 {
                         tz = 1.0d;
                     }
 
-                    //vanilla evaluates the density formula on the native grid nodes (4 blocks apart horizontally, 8
-                    //  vertically) and then trilinearly interpolates the *resulting densities* down to block resolution
-                    //  (see ChunkGeneratorOverworld.setBlocksInChunk). evaluating the formula at intermediate positions
-                    //  instead of the nodes is wrong: the `d1 *= 4.0` branch around d0 must only ever apply to whole nodes,
-                    //  otherwise the interpolated surface ends up at the wrong height and can even get split in two.
                     double v000 = this.nodeDensity(nx0, ny0, nz0, baseSize, stretchY, lowerScale, upperScale);
                     double v001 = this.nodeDensity(nx0, ny0, nz0 + 1, baseSize, stretchY, lowerScale, upperScale);
                     double v010 = this.nodeDensity(nx0, ny0 + 1, nz0, baseSize, stretchY, lowerScale, upperScale);
@@ -452,16 +652,56 @@ public class VanillaRoughContext1_12 {
                 }
             }
         }
+
+        //Overlay structures, individual trees (level 0..2), or forest canopy (level 3)
+        boolean needStructures = this.structures.overlapsY(minBlockY, maxBlockY);
+        boolean needTrees = level <= 2 && this.trees.overlapsY(minBlockY, maxBlockY);
+        boolean needCanopyL3 = level == 3 && this.hasCanopy;
+
+        if (needStructures || needTrees || needCanopyL3) {
+            Arrays.fill(this.stateOverride, 0);
+            this.hasStateOverrides = true;
+            this.hasSeaLanterns = needStructures && this.structures.hasSeaLanterns();
+
+            if (needCanopyL3) {
+                double invStep = 1.0d / step;
+                for (int dx = 0; dx < size; dx++) {
+                    for (int dz = 0; dz < size; dz++) {
+                        int colIdx = dx * size + dz;
+                        double ch = this.canopyHeights[colIdx];
+                        if (ch <= 0.0d) {
+                            continue;
+                        }
+                        int leafSt = this.canopyStates[colIdx];
+                        double surf = this.columnHeights[colIdx];
+                        double topY = surf + ch;
+                        if (maxBlockY < surf - step || minBlockY > topY + step) {
+                            continue;
+                        }
+                        int dyMin = max(0, ((int) Math.floor(surf) - minBlockY) >> level);
+                        int dyMax = min(size - 1, ((int) Math.ceil(topY) - minBlockY) >> level);
+                        for (int dy = dyMin; dy <= dyMax; dy++) {
+                            double wy = minBlockY + (dy << level);
+                            double d = (topY - wy) * invStep;
+                            if (d > 0.0d) {
+                                int idx = (dx * size + dy) * size + dz;
+                                out[idx] = max(out[idx], min(d, 1.2d));
+                                this.stateOverride[idx] = leafSt;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (needStructures) {
+                this.structures.applyStructures(out, this.stateOverride, this.columnHeights, minBlockX, minBlockY, minBlockZ, level, size);
+            }
+            if (needTrees) {
+                this.trees.applyTrees(out, this.stateOverride, minBlockX, minBlockY, minBlockZ, level, size);
+            }
+        }
     }
 
-    /**
-     * Fills the density grid with a signed height field: for every sampled column the vanilla density profile is
-     * scanned for its topmost solid node, and the exact surface height is recovered by linearly interpolating the
-     * zero crossing between that node and the one above it. The grid value is then {@code surfaceHeight - blockY}, so
-     * the dual contouring mesher places the surface exactly at the per-column height regardless of the (coarse) grid
-     * spacing. This replaces the raw density on coarse levels only, where the grid is too sparse to resolve the
-     * strongly non-linear density profile.
-     */
     protected void computeColumnHeights(double baseSize, double stretchY, double lowerScale, double upperScale) {
         int size = this.size;
         int level = this.level;
@@ -493,7 +733,7 @@ public class VanillaRoughContext1_12 {
 
                 double h;
                 if (d0 <= 0.0d) {
-                    h = -1000.0d; //no solid node anywhere in the column, avoid Double.NEGATIVE_INFINITY which causes NaN
+                    h = -1000.0d;
                 } else if (ny == lastNy) {
                     h = (lastNy + 1) * GTV_SIZE;
                 } else {
@@ -506,46 +746,38 @@ public class VanillaRoughContext1_12 {
         }
     }
 
-    protected void fillHeightField(@NonNull double[] out, int minBlockY, int level, int size, double baseSize, double stretchY, double lowerScale, double upperScale) {
-        this.computeColumnHeights(baseSize, stretchY, lowerScale, upperScale);
+    protected void fillHeightField(@NonNull double[] out, int minBlockY, int level, int size) {
         double[] heights = this.columnHeights;
+        double[] canopy = this.canopyHeights;
 
         for (int i = 0, dx = 0; dx < size; dx++) {
             for (int dy = 0; dy < size; dy++) {
                 double blockY = minBlockY + (dy << level);
                 for (int dz = 0; dz < size; dz++, i++) {
-                    double h = heights[dx * size + dz];
-                    out[i] = (h > -500.0d ? h + 0.5d : h) - blockY;
+                    int colIdx = dx * size + dz;
+                    double h = heights[colIdx];
+                    if (h > -500.0d) {
+                        h += canopy[colIdx] + 0.5d;
+                    }
+                    out[i] = h - blockY;
                 }
             }
         }
     }
 
-    /**
-     * Computes the vanilla density at a single native grid node. {@code nx} and {@code nz} are indices of columns
-     * within the generated noise regions: column {@code i} lies at vanilla lattice index
-     * {@code regionGX0 + i * regionHStride} (4-block spacing). {@code ny} is the vanilla y lattice index (0..32),
-     * i.e. the block height is {@code ny * GTV_SIZE}.
-     * <p>
-     * The column-dependent values (biome height/variation and shaped depth noise) are only defined on nodes; when the
-     * sample grid is coarser than {@link #GTH_SIZE} blocks (level >= {@link #GTH_SHIFT}) the nodes coincide with the
-     * generated columns.
-     */
     protected double nodeDensity(int nx, int ny, int nz, double baseSize, double stretchY, double lowerScale, double upperScale) {
         int idx = (nx * this.regionNZ + nz) * this.regionNY + ny;
-        double minv = this.minRegion[idx];
-        double maxv = this.maxRegion[idx];
-        double mainv = this.mainRegion[idx];
-
         int colIdx = nx * this.regionNZ + nz;
 
         double variation = this.variations[colIdx] * 0.9d + 0.1d;
         double height = (this.heights[colIdx] * 4.0d - 1.0d) / 8.0d;
-
-        double d8 = height + this.depthShaped[colIdx] * 0.2d;
-        d8 = d8 * baseSize / 8.0d;
+        double d8 = (height + this.depthShaped[colIdx] * 0.2d) * baseSize / 8.0d;
         double d0 = baseSize + d8 * 4.0d;
 
+        return evalNodeDensity(this.minRegion[idx], this.maxRegion[idx], this.mainRegion[idx], ny, d0, variation, stretchY, lowerScale, upperScale);
+    }
+
+    private static double evalNodeDensity(double minv, double maxv, double mainv, int ny, double d0, double variation, double stretchY, double lowerScale, double upperScale) {
         double d1 = ((double) ny - d0) * stretchY * 128.0d / 256.0d / variation;
         if (d1 < 0.0d) {
             d1 *= 4.0d;
@@ -553,8 +785,6 @@ public class VanillaRoughContext1_12 {
 
         double density = clamp01Lerp(minv / lowerScale, maxv / upperScale, (mainv / 10.0d + 1.0d) / 2.0d) - d1;
 
-        //pin the top of the world down, exactly like vanilla does for grid nodes above 29 (y > 232).
-        //vanilla computes the factor with float arithmetic: (float)(l1 - 29) / 3.0f
         if (ny > 29) {
             double t = (float) (ny - 29) / 3.0f;
             if (t > 1.0d) {
@@ -574,7 +804,6 @@ public class VanillaRoughContext1_12 {
     }
 
     protected static double clamp01Lerp(double lo, double hi, double t) {
-        //MathHelper.denormalizeClamp
         if (t < 0.0d) {
             t = 0.0d;
         } else if (t > 1.0d) {
