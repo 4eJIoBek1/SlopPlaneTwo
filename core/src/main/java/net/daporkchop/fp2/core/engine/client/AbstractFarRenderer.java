@@ -823,7 +823,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
         for (int level = drawableMask.minLevelToDraw(); level < drawableMask.maxLevelToDraw(); level++) {
             if (drawableMask.shouldDrawAnythingForLevelLayer(level, RenderConstants.LAYER_TRANSPARENT)) {
-                this.gl.glStencilFunc(GL_GEQUAL, 0x80 | (EngineConstants.MAX_LODS - level), 0x7F);
+                this.gl.glStencilFunc(GL_GEQUAL, 0x80 | (EngineConstants.MAX_LODS - level), 0xFF);
                 this.renderIndex.draw(drawArguments, level, RenderConstants.LAYER_TRANSPARENT, shader, uniformSetter);
             }
         }

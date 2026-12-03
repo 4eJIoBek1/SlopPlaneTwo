@@ -131,37 +131,28 @@ public final class VanillaRoughTrees1_12 {
         this.reg(Biomes.MUTATED_SAVANNA, savanna);
         this.reg(Biomes.MUTATED_SAVANNA_ROCK, savanna);
 
-        //Extreme Hills
+        //Extreme Hills+ (grove/forest variant only; plain Extreme Hills has only rare lone trees)
         TreeProfile hillsTrees = new TreeProfile(SHAPE_SPRUCE, 0.36f, s.spruceLog, s.spruceLeaves, s.oakLog, s.oakLeaves, 0.35f, 6, 10, 2.5f, 0.0f, false, 0, 5.0f, 0.34f);
-        TreeProfile hillsSparse = new TreeProfile(SHAPE_SPRUCE, 0.08f, s.spruceLog, s.spruceLeaves, s.oakLog, s.oakLeaves, 0.35f, 5, 9, 2.4f, 0.0f, false, 0, 0.0f, 0.0f);
         this.reg(Biomes.EXTREME_HILLS_WITH_TREES, hillsTrees);
         this.reg(Biomes.MUTATED_EXTREME_HILLS_WITH_TREES, hillsTrees);
-        this.reg(Biomes.EXTREME_HILLS, hillsSparse);
-        this.reg(Biomes.EXTREME_HILLS_EDGE, hillsSparse);
-        this.reg(Biomes.MUTATED_EXTREME_HILLS, hillsSparse);
 
         //Mesa Plateau F (Oaks on high plateau only)
         TreeProfile mesaForest = new TreeProfile(SHAPE_OAK, 0.36f, s.oakLog, s.oakLeaves, 0, 0, 0.0f, 5, 8, 2.5f, 0.0f, false, 84, 5.0f, 0.35f);
         this.reg(Biomes.MESA_ROCK, mesaForest);
         this.reg(Biomes.MUTATED_MESA_ROCK, mesaForest);
 
-        //Plains & Ice Plains (very sparse lone trees, no far canopy)
-        TreeProfile plains = new TreeProfile(SHAPE_OAK, 0.022f, s.oakLog, s.oakLeaves, 0, 0, 0.0f, 5, 7, 2.4f, 0.0f, false, 0, 0.0f, 0.0f);
-        TreeProfile icePlains = new TreeProfile(SHAPE_SPRUCE, 0.025f, s.spruceLog, s.spruceLeaves, 0, 0, 0.0f, 6, 9, 2.3f, 0.0f, false, 0, 0.0f, 0.0f);
-        this.reg(Biomes.PLAINS, plains);
-        this.reg(Biomes.MUTATED_PLAINS, plains);
-        this.reg(Biomes.ICE_PLAINS, icePlains);
-
         //Mushroom Island (Giant Mushrooms)
         TreeProfile mushroom = new TreeProfile(SHAPE_MUSHROOM, 0.14f, s.mushroomStem, s.redMushroomCap, s.mushroomStem, s.brownMushroomCap, 0.50f, 5, 8, 2.8f, 0.0f, false, 0, 0.0f, 0.0f);
         this.reg(Biomes.MUSHROOM_ISLAND, mushroom);
         this.reg(Biomes.MUSHROOM_ISLAND_SHORE, mushroom);
 
-        //Explicitly treeless vanilla biomes
+        //Explicitly treeless vanilla biomes (includes Plains/Ice Plains/Extreme Hills where lone trees don't match vanilla positions)
         Biome[] treeless = {
                 Biomes.OCEAN, Biomes.DEEP_OCEAN, Biomes.FROZEN_OCEAN,
                 Biomes.RIVER, Biomes.FROZEN_RIVER,
                 Biomes.BEACH, Biomes.COLD_BEACH, Biomes.STONE_BEACH,
+                Biomes.PLAINS, Biomes.MUTATED_PLAINS, Biomes.ICE_PLAINS,
+                Biomes.EXTREME_HILLS, Biomes.EXTREME_HILLS_EDGE, Biomes.MUTATED_EXTREME_HILLS,
                 Biomes.DESERT, Biomes.DESERT_HILLS, Biomes.MUTATED_DESERT,
                 Biomes.MESA, Biomes.MESA_CLEAR_ROCK, Biomes.MUTATED_MESA, Biomes.MUTATED_MESA_CLEAR_ROCK,
                 Biomes.ICE_MOUNTAINS, Biomes.MUTATED_ICE_FLATS

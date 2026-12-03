@@ -46,7 +46,7 @@ public final class ExtendedStateRegistryData1_12 extends AbstractDenseExtendedSt
         }
         if (ValkyrienSkiesCompat1_12.isInvisibleLodBlock(state)) {
             return BLOCK_TYPE_INVISIBLE;
-        } else if (state.isOpaqueCube()) {
+        } else if (state.isOpaqueCube() || state.getMaterial() == Material.SNOW) {
             return BLOCK_TYPE_OPAQUE;
         } else if (state.getMaterial().isSolid() || state.getMaterial().isLiquid()) {
             return BLOCK_TYPE_TRANSPARENT;

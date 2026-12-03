@@ -149,7 +149,12 @@ public class VanillaRoughGenerator1_12 extends AbstractDualContouringRoughVoxelG
                 IBlockState top = ((ATBiome1_12) biome).getTopBlock();
                 IBlockState filler = ((ATBiome1_12) biome).getFillerBlock();
 
-                if (vertSq >= 1.0d * horizSq) { //gentle/moderate slopes up to 45 degrees: biome topBlock (grass/sand)
+                if (vertSq >= 1.0d * horizSq) { //gentle/moderate slopes up to 45 degrees: biome topBlock (grass/sand/snow)
+                    int surfCheckY = (level >= 4) ? (int) Math.floor(ctx.columnHeight(blockX, blockZ)) : (blockY + (1 << level) - 1);
+                    if (surfCheckY >= this.seaLevel()
+                            && (biome.getEnableSnow() || biome.getDefaultTemperature() - (surfCheckY - 64) * (0.05f / 30.0f) < 0.15f)) {
+                        return ctx.states.snowBlock;
+                    }
                     if (top != null) {
                         return this.registry().state2id(top);
                     } else if (filler != null) {

@@ -67,7 +67,7 @@ public final class VanillaRoughStructures1_12 {
     private static final int MANSION_SALT = 10387319;
 
     //Max structure footprint radius in blocks (used to expand region search bounds)
-    private static final int VILLAGE_MAX_RADIUS = 56;
+    private static final int VILLAGE_MAX_RADIUS = 64;
     private static final int SCATTERED_MAX_RADIUS = 24;
     private static final int MONUMENT_MAX_RADIUS = 32;
     private static final int MANSION_MAX_RADIUS = 44;
@@ -467,16 +467,19 @@ public final class VanillaRoughStructures1_12 {
         boxes.add(new VillageBox(wellX, wellZ, wellX + 5, wellZ + 5, wellY, 5, foundationState, roofState, trimState, foundationState, false, true, false));
 
         //Road lengths in 4 cardinal directions
-        int roadNegX = 20 + r.nextInt(22);
-        int roadPosX = 20 + r.nextInt(22);
-        int roadNegZ = 20 + r.nextInt(22);
-        int roadPosZ = 20 + r.nextInt(22);
+        int roadNegX = 28 + r.nextInt(22);
+        int roadPosX = 28 + r.nextInt(22);
+        int roadNegZ = 28 + r.nextInt(22);
+        int roadPosZ = 28 + r.nextInt(22);
 
         //Road strips (isRoad = true)
         boxes.add(new VillageBox(wellX - roadNegX, wellZ + 1, wellX + 5 + roadPosX, wellZ + 4, wellY, 0, roadState, roadState, roadState, roadState, false, false, true));
         boxes.add(new VillageBox(wellX + 1, wellZ - roadNegZ, wellX + 4, wellZ + 5 + roadPosZ, wellY, 0, roadState, roadState, roadState, roadState, false, false, true));
+        //Cross-streets at +-20 for larger vanilla-like village footprint
+        boxes.add(new VillageBox(wellX - 20, wellZ - 22, wellX - 17, wellZ + 26, wellY, 0, roadState, roadState, roadState, roadState, false, false, true));
+        boxes.add(new VillageBox(wellX + 20, wellZ - 22, wellX + 23, wellZ + 26, wellY, 0, roadState, roadState, roadState, roadState, false, false, true));
 
-        //Place buildings along both axes
+        //Place buildings along main axes and cross-streets
         boolean placedChurch = false;
         int[][] slots = {
                 //Along X road (north & south sides)
@@ -484,20 +487,35 @@ public final class VanillaRoughStructures1_12 {
                 {wellX + 10, wellZ - 9, 7, 7},
                 {wellX - 14, wellZ + 7, 7, 7},
                 {wellX + 10, wellZ + 7, 7, 7},
-                {wellX - 28, wellZ - 8, 6, 6},
-                {wellX + 24, wellZ - 8, 6, 6},
-                {wellX - 28, wellZ + 7, 6, 6},
-                {wellX + 24, wellZ + 7, 6, 6},
+                {wellX - 30, wellZ - 9, 7, 6},
+                {wellX + 26, wellZ - 9, 7, 6},
+                {wellX - 30, wellZ + 7, 7, 6},
+                {wellX + 26, wellZ + 7, 7, 6},
+                {wellX - 42, wellZ - 8, 6, 6},
+                {wellX + 38, wellZ - 8, 6, 6},
+                {wellX - 42, wellZ + 7, 6, 6},
+                {wellX + 38, wellZ + 7, 6, 6},
                 //Along Z road (west & east sides)
-                {wellX - 9, wellZ - 22, 7, 7},
-                {wellX + 7, wellZ - 22, 7, 7},
-                {wellX - 9, wellZ + 18, 7, 7},
-                {wellX + 7, wellZ + 18, 7, 7}
+                {wellX - 9, wellZ - 16, 7, 7},
+                {wellX + 7, wellZ - 16, 7, 7},
+                {wellX - 9, wellZ + 12, 7, 7},
+                {wellX + 7, wellZ + 12, 7, 7},
+                {wellX - 9, wellZ - 28, 7, 7},
+                {wellX + 7, wellZ - 28, 7, 7},
+                {wellX - 9, wellZ + 24, 7, 7},
+                {wellX + 7, wellZ + 24, 7, 7},
+                {wellX - 8, wellZ - 40, 6, 6},
+                {wellX + 7, wellZ + 36, 6, 6},
+                //Along cross-streets (outer corners)
+                {wellX - 28, wellZ - 22, 7, 7},
+                {wellX - 28, wellZ + 18, 7, 7},
+                {wellX + 25, wellZ - 22, 7, 7},
+                {wellX + 25, wellZ + 18, 7, 7}
         };
 
         int placedHouses = 0;
         for (int i = 0; i < slots.length; i++) {
-            if (r.nextFloat() > 0.72f) {
+            if (r.nextFloat() > 0.78f) {
                 continue;
             }
             int bx0 = slots[i][0] + r.nextInt(3) - 1;
@@ -508,20 +526,17 @@ public final class VanillaRoughStructures1_12 {
             int midX = bx0 + (w >> 1);
             int midZ = bz0 + (d >> 1);
             double surf = ctx.sampleExactSurfaceY(midX, midZ);
-            if (surf < this.seaLevel + 0.5d || abs(surf - wellSurf) > 14.0d) {
-                continue;
-            }
-            //Keep buildings inside valid village biome
-            if (!this.isVillageBiome(this.sampleGenBiome(midX, midZ))) {
+            if (surf < this.seaLevel - 2.0d || abs(surf - wellSurf) > 18.0d) {
                 continue;
             }
 
-            int by = (int) Math.floor(surf);
+            //Allow coastal/dock buildings on shallow water edges just like vanilla villages
+            int by = max(this.seaLevel, (int) Math.floor(surf));
             if (!placedChurch && placedHouses >= 1) {
                 //Church / tall landmark tower
                 boxes.add(new VillageBox(bx0, bz0, bx0 + 5, bz0 + 7, by, 11, foundationState, foundationState, trimState, foundationState, true, false, false));
                 placedChurch = true;
-            } else if (r.nextFloat() < 0.22f) {
+            } else if (r.nextFloat() < 0.24f) {
                 //Hay / farm plot
                 boxes.add(new VillageBox(bx0, bz0, bx0 + w, bz0 + d, by, 2, this.states.hayBlock, this.states.hayBlock, trimState, foundationState, true, false, false));
             } else {
