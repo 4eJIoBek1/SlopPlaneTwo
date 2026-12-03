@@ -22,6 +22,7 @@ package net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough;
 import lombok.NonNull;
 import net.daporkchop.fp2.api.world.registry.FGameRegistry;
 import net.minecraft.block.BlockColored;
+import net.minecraft.block.BlockDirt;
 import net.minecraft.block.BlockHugeMushroom;
 import net.minecraft.block.BlockLeaves;
 import net.minecraft.block.BlockNewLeaf;
@@ -65,6 +66,14 @@ public final class VanillaRoughStates1_12 {
     public final int birchPlanks;
     public final int acaciaPlanks;
     public final int darkOakPlanks;
+
+    //Surface & biome blocks
+    public final int grass;
+    public final int dirt;
+    public final int coarseDirt;
+    public final int podzol;
+    public final int stone;
+    public final int grassPath;
 
     //Stone & building materials
     public final int cobblestone;
@@ -133,6 +142,15 @@ public final class VanillaRoughStates1_12 {
                 .withProperty(BlockPlanks.VARIANT, BlockPlanks.EnumType.ACACIA));
         this.darkOakPlanks = registry.state2id(Blocks.PLANKS.getDefaultState()
                 .withProperty(BlockPlanks.VARIANT, BlockPlanks.EnumType.DARK_OAK));
+
+        this.grass = registry.state2id(Blocks.GRASS.getDefaultState());
+        this.dirt = registry.state2id(Blocks.DIRT.getDefaultState());
+        this.coarseDirt = registry.state2id(Blocks.DIRT.getDefaultState()
+                .withProperty(BlockDirt.VARIANT, BlockDirt.DirtType.COARSE_DIRT));
+        this.podzol = registry.state2id(Blocks.DIRT.getDefaultState()
+                .withProperty(BlockDirt.VARIANT, BlockDirt.DirtType.PODZOL));
+        this.stone = registry.state2id(Blocks.STONE.getDefaultState());
+        this.grassPath = registry.state2id(Blocks.GRASS_PATH.getDefaultState());
 
         this.cobblestone = registry.state2id(Blocks.COBBLESTONE.getDefaultState());
         this.mossyCobblestone = registry.state2id(Blocks.MOSSY_COBBLESTONE.getDefaultState());

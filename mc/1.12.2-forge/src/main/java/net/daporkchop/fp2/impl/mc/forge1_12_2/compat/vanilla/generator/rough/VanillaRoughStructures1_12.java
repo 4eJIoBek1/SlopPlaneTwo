@@ -441,21 +441,21 @@ public final class VanillaRoughStructures1_12 {
             roofState = this.states.acaciaLog;
             trimState = this.states.acaciaLog;
             foundationState = this.states.cobblestone;
-            roadState = this.states.gravel;
+            roadState = this.states.grassPath;
             flatRoof = false;
         } else if (biomeId == this.idTaiga) {
             wallState = this.states.sprucePlanks;
             roofState = this.states.spruceLog;
             trimState = this.states.spruceLog;
             foundationState = this.states.cobblestone;
-            roadState = this.states.gravel;
+            roadState = this.states.grassPath;
             flatRoof = false;
         } else {
             wallState = this.states.oakPlanks;
             roofState = this.states.oakLog;
             trimState = this.states.oakLog;
             foundationState = this.states.cobblestone;
-            roadState = this.states.gravel;
+            roadState = this.states.grassPath;
             flatRoof = false;
         }
 

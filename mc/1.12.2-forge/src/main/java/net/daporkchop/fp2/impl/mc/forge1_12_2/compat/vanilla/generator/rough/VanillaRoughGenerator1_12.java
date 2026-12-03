@@ -32,9 +32,12 @@ import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.world.biome.ATBiome1_12;
 import net.daporkchop.lib.common.reference.ReferenceStrength;
 import net.daporkchop.lib.common.reference.cache.Cached;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Biomes;
 import net.minecraft.init.Blocks;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.biome.Biome;
+import net.minecraft.world.biome.BiomeHills;
+import net.minecraft.world.biome.BiomeSavannaMutated;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -146,8 +149,51 @@ public class VanillaRoughGenerator1_12 extends AbstractDualContouringRoughVoxelG
 
             Biome biome = (Biome) this.registry().id2biome(ctx.getBiome(blockX, blockZ));
             if (biome != null) {
-                IBlockState top = ((ATBiome1_12) biome).getTopBlock();
-                IBlockState filler = ((ATBiome1_12) biome).getFillerBlock();
+                int topId = 0;
+                int fillerId = 0;
+
+                //Vanilla mutates topBlock/fillerBlock on singleton Biome instances during chunk gen; compute per-column via surfaceNoise instead
+                if (biome instanceof BiomeHills) {
+                    topId = ctx.states.grass;
+                    fillerId = ctx.states.dirt;
+                    if (biome == Biomes.MUTATED_EXTREME_HILLS || biome == Biomes.MUTATED_EXTREME_HILLS_WITH_TREES) {
+                        double n = ctx.sampleSurfaceNoise(blockX, blockZ);
+                        if (n < -1.0d || n > 2.0d) {
+                            topId = fillerId = ctx.states.gravel;
+                        } else if (n > 1.0d) {
+                            topId = fillerId = ctx.states.stone;
+                        }
+                    } else if (biome != Biomes.EXTREME_HILLS_WITH_TREES && biome != Biomes.EXTREME_HILLS_EDGE) {
+                        double n = ctx.sampleSurfaceNoise(blockX, blockZ);
+                        if (n > 1.0d) {
+                            topId = fillerId = ctx.states.stone;
+                        }
+                    }
+                } else if (biome instanceof BiomeSavannaMutated) {
+                    topId = ctx.states.grass;
+                    fillerId = ctx.states.dirt;
+                    double n = ctx.sampleSurfaceNoise(blockX, blockZ);
+                    if (n > 1.75d) {
+                        topId = fillerId = ctx.states.stone;
+                    } else if (n > -0.5d) {
+                        topId = ctx.states.coarseDirt;
+                    }
+                } else if (biome == Biomes.REDWOOD_TAIGA || biome == Biomes.REDWOOD_TAIGA_HILLS
+                        || biome == Biomes.MUTATED_REDWOOD_TAIGA || biome == Biomes.MUTATED_REDWOOD_TAIGA_HILLS) {
+                    topId = ctx.states.grass;
+                    fillerId = ctx.states.dirt;
+                    double n = ctx.sampleSurfaceNoise(blockX, blockZ);
+                    if (n > 1.75d) {
+                        topId = ctx.states.coarseDirt;
+                    } else if (n > -0.95d) {
+                        topId = ctx.states.podzol;
+                    }
+                } else {
+                    IBlockState top = ((ATBiome1_12) biome).getTopBlock();
+                    IBlockState filler = ((ATBiome1_12) biome).getFillerBlock();
+                    topId = top != null ? this.registry().state2id(top) : 0;
+                    fillerId = filler != null ? this.registry().state2id(filler) : 0;
+                }
 
                 if (vertSq >= 1.0d * horizSq) { //gentle/moderate slopes up to 45 degrees: biome topBlock (grass/sand/snow)
                     int surfCheckY = (level >= 4) ? (int) Math.floor(ctx.columnHeight(blockX, blockZ)) : (blockY + (1 << level) - 1);
@@ -155,16 +201,16 @@ public class VanillaRoughGenerator1_12 extends AbstractDualContouringRoughVoxelG
                             && (biome.getEnableSnow() || biome.getDefaultTemperature() - (surfCheckY - 64) * (0.05f / 30.0f) < 0.15f)) {
                         return ctx.states.snowBlock;
                     }
-                    if (top != null) {
-                        return this.registry().state2id(top);
-                    } else if (filler != null) {
-                        return this.registry().state2id(filler);
+                    if (topId != 0) {
+                        return topId;
+                    } else if (fillerId != 0) {
+                        return fillerId;
                     }
                 } else if (vertSq >= 0.10d * horizSq) { //hillside slopes (~45 to ~72 degrees): pure fillerBlock (dirt/sandstone)
-                    if (filler != null) {
-                        return this.registry().state2id(filler);
-                    } else if (top != null) {
-                        return this.registry().state2id(top);
+                    if (fillerId != 0) {
+                        return fillerId;
+                    } else if (topId != 0) {
+                        return topId;
                     }
                 }
                 //steeper than ~72 degrees: sheer cliff, falls through to stone

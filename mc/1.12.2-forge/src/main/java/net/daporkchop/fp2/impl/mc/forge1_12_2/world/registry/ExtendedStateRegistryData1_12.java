@@ -24,6 +24,7 @@ import net.daporkchop.fp2.core.world.registry.AbstractDenseExtendedStateRegistry
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vs.ValkyrienSkiesCompat1_12;
 import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Blocks;
 import net.minecraft.util.EnumBlockRenderType;
 import net.minecraft.util.math.MathHelper;
 
@@ -46,7 +47,7 @@ public final class ExtendedStateRegistryData1_12 extends AbstractDenseExtendedSt
         }
         if (ValkyrienSkiesCompat1_12.isInvisibleLodBlock(state)) {
             return BLOCK_TYPE_INVISIBLE;
-        } else if (state.isOpaqueCube() || state.getMaterial() == Material.SNOW) {
+        } else if (state.isOpaqueCube() || state.getMaterial() == Material.SNOW || state.getBlock() == Blocks.GRASS_PATH) {
             return BLOCK_TYPE_OPAQUE;
         } else if (state.getMaterial().isSolid() || state.getMaterial().isLiquid()) {
             return BLOCK_TYPE_TRANSPARENT;

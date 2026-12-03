@@ -80,7 +80,7 @@ public final class VanillaRoughTrees1_12 {
         this.reg(Biomes.MUTATED_FOREST, forest);
 
         //Birch Forests
-        TreeProfile birch = new TreeProfile(SHAPE_OAK, 0.72f, s.birchLog, s.birchLeaves, 0, 0, 0.0f, 6, 9, 2.5f, 0.0f, false, 0, 6.0f, 0.86f);
+        TreeProfile birch = new TreeProfile(SHAPE_OAK, 0.72f, s.birchLog, s.birchLeaves, 0, 0, 0.0f, 5, 8, 2.6f, 0.0f, false, 0, 6.0f, 0.86f);
         TreeProfile tallBirch = new TreeProfile(SHAPE_OAK, 0.72f, s.birchLog, s.birchLeaves, 0, 0, 0.0f, 8, 12, 2.7f, 0.0f, false, 0, 7.5f, 0.86f);
         this.reg(Biomes.BIRCH_FOREST, birch);
         this.reg(Biomes.BIRCH_FOREST_HILLS, birch);
@@ -348,8 +348,15 @@ public final class VanillaRoughTrees1_12 {
                 continue;
             }
 
-            //Slightly widen small crowns at L2 (step=4) so trees don't slip between 4-block lattice points
-            float effCrownR = (level == 2 && !mega) ? max(crownR, 3.2f) : crownR;
+            //Slightly widen small crowns at L1 (step=2) and L2 (step=4) so trees keep fuller foliage around trunks
+            float effCrownR;
+            if (level == 2 && !mega) {
+                effCrownR = max(crownR, 3.2f);
+            } else if (level == 1 && !mega) {
+                effCrownR = (shape == SHAPE_MUSHROOM || shape == SHAPE_ACACIA) ? max(crownR, 2.8f) : max(crownR + 0.35f, 2.85f);
+            } else {
+                effCrownR = crownR;
+            }
 
             int rCeil = (int) Math.ceil(effCrownR) + step;
             int dxMin = max(0, (tx - rCeil - baseX) >> level);
@@ -386,10 +393,14 @@ public final class VanillaRoughTrees1_12 {
                         double th = mega ? 1.1d : 0.55d;
                         inTrunkXZ = adx <= th && adz <= th;
                     } else if (level == 1) {
-                        //Half-open [-1, 1) selects exactly 1 grid column (2x2 blocks) for normal trees, never 4x4
-                        inTrunkXZ = mega
-                                ? (adx <= 1.1d && adz <= 1.1d)
-                                : (rx >= -1.0d && rx < 1.0d && rz >= -1.0d && rz < 1.0d);
+                        if (mega) {
+                            inTrunkXZ = adx <= 1.1d && adz <= 1.1d;
+                        } else if (shape == SHAPE_SPRUCE) {
+                            inTrunkXZ = false;
+                        } else {
+                            //Half-open [-1, 1) selects exactly 1 grid column (2x2 blocks) for normal trees, never 4x4
+                            inTrunkXZ = rx >= -1.0d && rx < 1.0d && rz >= -1.0d && rz < 1.0d;
+                        }
                     } else {
                         //L2 (step=4): only mega trees have a trunk (half-open [-2, 2) -> exactly 1 grid column)
                         inTrunkXZ = mega && rx >= -2.0d && rx < 2.0d && rz >= -2.0d && rz < 2.0d;
@@ -400,18 +411,7 @@ public final class VanillaRoughTrees1_12 {
                         int relY = wy - ty;
                         int idx = (dx * size + dy) * size + dz;
 
-                        //Trunk
-                        if (inTrunkXZ && wy >= ty - 1 && wy <= trunkTopY) {
-                            if (densityMap[idx] < 1.0d) {
-                                densityMap[idx] = 1.0d;
-                            }
-                            if (wy >= ty) {
-                                stateOverride[idx] = logSt;
-                            }
-                            continue;
-                        }
-
-                        //Crown SDF
+                        //Crown SDF first so foliage always wraps the trunk and never exposes bare logs inside the canopy
                         double crownD = evaluateCrownDensity(shape, relY, h, effCrownR, horizDist, horizDistSq, invStep, mega, level);
                         if (crownD > 0.0d) {
                             double clamped = min(crownD, 1.2d);
@@ -420,6 +420,19 @@ public final class VanillaRoughTrees1_12 {
                             }
                             if (stateOverride[idx] == 0) {
                                 stateOverride[idx] = leafSt;
+                            }
+                            continue;
+                        }
+
+                        //Trunk (only below the crown)
+                        if (inTrunkXZ && wy >= ty - 1 && wy <= trunkTopY) {
+                            double trunkD = (level == 1 && !mega) ? 0.45d : 1.0d;
+                            if (densityMap[idx] < trunkD) {
+                                densityMap[idx] = trunkD;
+                            }
+                            boolean paintLog = (level == 1 && !mega) ? (wy > ty) : (wy >= ty);
+                            if (paintLog && stateOverride[idx] == 0) {
+                                stateOverride[idx] = logSt;
                             }
                         }
                     }
@@ -432,12 +445,14 @@ public final class VanillaRoughTrees1_12 {
             int shape, int relY, int h, float crownR, double horizDist, double horizDistSq, double invStep, boolean mega, int level) {
         switch (shape) {
             case SHAPE_SPRUCE: {
-                int baseOff = mega ? max(4, h / 3) : max(2, h / 4);
+                int baseOff = mega ? max(4, h / 3) : (level >= 1 ? 1 : max(1, h / 5));
                 if (relY < baseOff || relY > h + 1) {
                     return -1.0d;
                 }
                 double t = (double) (relY - baseOff) / max(1.0d, (double) (h + 1 - baseOff));
-                double localR = crownR * (1.0d - 0.85d * t) + 0.45d;
+                double localR = (level == 1)
+                        ? (crownR * (1.0d - 0.78d * t) + 0.65d)
+                        : (crownR * (1.0d - 0.85d * t) + 0.45d);
                 return (localR - horizDist) * invStep;
             }
             case SHAPE_ACACIA: {
@@ -478,8 +493,8 @@ public final class VanillaRoughTrees1_12 {
             }
             default: {
                 //SHAPE_OAK (Oak, Birch, Dark Oak, Swamp Oak)
-                double ry = max(level == 2 ? 2.6d : 2.2d, crownR * 0.85d);
-                double cy = h - ry * 0.45d;
+                double ry = max(level >= 1 ? 2.6d : 2.2d, crownR * 0.90d);
+                double cy = h - ry * 0.58d;
                 if (relY < cy - ry - 1.0d || relY > cy + ry + 1.0d) {
                     return -1.0d;
                 }

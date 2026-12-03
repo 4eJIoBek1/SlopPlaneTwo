@@ -65,6 +65,7 @@ public class VanillaRoughContext1_12 {
     protected final NoiseGeneratorOctaves minLimitNoise;
     protected final NoiseGeneratorOctaves maxLimitNoise;
     protected final NoiseGeneratorOctaves mainNoise;
+    protected final NoiseGeneratorPerlin surfaceNoise;
     protected final NoiseGeneratorOctaves depthNoise;
 
     protected double[] heights; //weighted raw biome heights (settings-space)
@@ -115,6 +116,7 @@ public class VanillaRoughContext1_12 {
     private final double[] singleMinBuf = new double[COLUMN_NODES];
     private final double[] singleMaxBuf = new double[COLUMN_NODES];
     private final double[] singleMainBuf = new double[COLUMN_NODES];
+    private final double[] singleSurfaceNoise = new double[1];
 
     //current initialization position (block space, includes CACHE_MIN padding)
     protected int baseX;
@@ -160,7 +162,7 @@ public class VanillaRoughContext1_12 {
         this.minLimitNoise = new NoiseGeneratorOctaves(rand, 16);
         this.maxLimitNoise = new NoiseGeneratorOctaves(rand, 16);
         this.mainNoise = new NoiseGeneratorOctaves(rand, 8);
-        new NoiseGeneratorPerlin(rand, 4); //surfaceNoise
+        this.surfaceNoise = new NoiseGeneratorPerlin(rand, 4);
         new NoiseGeneratorOctaves(rand, 10); //scaleNoise
         this.depthNoise = new NoiseGeneratorOctaves(rand, 16);
         new NoiseGeneratorOctaves(rand, 8); //forestNoise
@@ -544,6 +546,14 @@ public class VanillaRoughContext1_12 {
 
     public int getBiome(int x, int z) {
         return this.biomes[this.biomeIndex(x, z)];
+    }
+
+    /**
+     * Samples vanilla's 2D surface noise at {@code (blockX, blockZ)} for mutating biome surface blocks.
+     */
+    public double sampleSurfaceNoise(int blockX, int blockZ) {
+        this.surfaceNoise.getRegion(this.singleSurfaceNoise, blockX, blockZ, 1, 1, 0.0625d, 0.0625d, 1.0d);
+        return this.singleSurfaceNoise[0];
     }
 
     /**
