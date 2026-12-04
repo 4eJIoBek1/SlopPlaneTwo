@@ -122,36 +122,47 @@ public class BOPRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
             return override;
         }
 
-        if (ny < 0.0d) {
-            double horizSq = nx * nx + nz * nz;
-            double vert = -ny;
-            double vertSq = vert * vert;
+        double horizSq = nx * nx + nz * nz;
+        double vert = -ny;
+        double vertSq = vert * vert;
 
+        if (ny < 0.0d) {
             int canopyState = ctx.getCanopyState(blockX, blockY, blockZ, density0, density1, edge, vertSq >= 0.40d * horizSq);
             if (canopyState != 0) {
                 return canopyState;
             }
+        }
 
-            int biomeId = ctx.getBiome(blockX, blockZ);
-            if (biomeId >= 0 && biomeId < this.snapshot.topStateId.length) {
-                if (vertSq >= 1.0d * horizSq) {
-                    if (blockY < this.snapshot.seaLevel - 1) {
-                        return this.snapshot.seaFloorStateId[biomeId];
-                    }
-                    if (this.snapshot.canSnow[biomeId]) {
-                        int surfCheckY = (level >= BOPRoughContext1_12.HEIGHT_FIELD_LEVEL)
-                                ? (int) Math.floor(ctx.columnHeight(blockX, blockZ))
-                                : (blockY + (1 << level) - 1);
-                        if (surfCheckY >= this.snapshot.seaLevel
-                                && (this.snapshot.snowEnabled[biomeId]
-                                        || this.snapshot.defaultTemp[biomeId] - (surfCheckY - 64) * (0.05f / 30.0f) < 0.15f)) {
-                            return this.snapshot.states.vanilla.snowBlock;
-                        }
-                    }
-                    return this.snapshot.topStateId[biomeId];
-                } else if (vertSq >= 0.10d * horizSq) {
-                    return this.snapshot.fillerStateId[biomeId];
+        int biomeId = ctx.getBiome(blockX, blockZ);
+        if (biomeId >= 0 && biomeId < this.snapshot.mesaKind.length && this.snapshot.mesaKind[biomeId] != 0) {
+            return ctx.mesaSurface.getFaceState(
+                    blockX, blockY, blockZ, level,
+                    nx, ny, nz,
+                    density0, density1, edge,
+                    ctx.columnHeight(blockX, blockZ),
+                    ctx.sampleSurfaceNoise(blockX, blockZ),
+                    this.snapshot.seaLevel,
+                    this.snapshot.mesaKind[biomeId] == 2);
+        }
+
+        if (ny < 0.0d && biomeId >= 0 && biomeId < this.snapshot.topStateId.length) {
+            if (vertSq >= 1.0d * horizSq) {
+                if (blockY < this.snapshot.seaLevel - 1) {
+                    return this.snapshot.seaFloorStateId[biomeId];
                 }
+                if (this.snapshot.canSnow[biomeId]) {
+                    int surfCheckY = (level >= BOPRoughContext1_12.HEIGHT_FIELD_LEVEL)
+                            ? (int) Math.floor(ctx.columnHeight(blockX, blockZ))
+                            : (blockY + (1 << level) - 1);
+                    if (surfCheckY >= this.snapshot.seaLevel
+                            && (this.snapshot.snowEnabled[biomeId]
+                                    || this.snapshot.defaultTemp[biomeId] - (surfCheckY - 64) * (0.05f / 30.0f) < 0.15f)) {
+                        return this.snapshot.states.vanilla.snowBlock;
+                    }
+                }
+                return this.snapshot.topStateId[biomeId];
+            } else if (vertSq >= 0.10d * horizSq) {
+                return this.snapshot.fillerStateId[biomeId];
             }
         }
 

@@ -31,6 +31,7 @@ import net.minecraft.block.BlockOldLeaf;
 import net.minecraft.block.BlockOldLog;
 import net.minecraft.block.BlockPlanks;
 import net.minecraft.block.BlockPrismarine;
+import net.minecraft.block.BlockSand;
 import net.minecraft.block.BlockSandStone;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.EnumDyeColor;
@@ -80,7 +81,14 @@ public final class VanillaRoughStates1_12 {
     public final int mossyCobblestone;
     public final int sandstone;
     public final int smoothSandstone;
+    public final int redSand;
+    public final int hardenedClay;
     public final int orangeTerracotta;
+    public final int yellowTerracotta;
+    public final int brownTerracotta;
+    public final int redTerracotta;
+    public final int whiteTerracotta;
+    public final int lightGrayTerracotta;
     public final int gravel;
     public final int hayBlock;
     public final int snowBlock;
@@ -158,8 +166,21 @@ public final class VanillaRoughStates1_12 {
                 .withProperty(BlockSandStone.TYPE, BlockSandStone.EnumType.DEFAULT));
         this.smoothSandstone = registry.state2id(Blocks.SANDSTONE.getDefaultState()
                 .withProperty(BlockSandStone.TYPE, BlockSandStone.EnumType.SMOOTH));
+        this.redSand = registry.state2id(Blocks.SAND.getDefaultState()
+                .withProperty(BlockSand.VARIANT, BlockSand.EnumType.RED_SAND));
+        this.hardenedClay = registry.state2id(Blocks.HARDENED_CLAY.getDefaultState());
         this.orangeTerracotta = registry.state2id(Blocks.STAINED_HARDENED_CLAY.getDefaultState()
                 .withProperty(BlockColored.COLOR, EnumDyeColor.ORANGE));
+        this.yellowTerracotta = registry.state2id(Blocks.STAINED_HARDENED_CLAY.getDefaultState()
+                .withProperty(BlockColored.COLOR, EnumDyeColor.YELLOW));
+        this.brownTerracotta = registry.state2id(Blocks.STAINED_HARDENED_CLAY.getDefaultState()
+                .withProperty(BlockColored.COLOR, EnumDyeColor.BROWN));
+        this.redTerracotta = registry.state2id(Blocks.STAINED_HARDENED_CLAY.getDefaultState()
+                .withProperty(BlockColored.COLOR, EnumDyeColor.RED));
+        this.whiteTerracotta = registry.state2id(Blocks.STAINED_HARDENED_CLAY.getDefaultState()
+                .withProperty(BlockColored.COLOR, EnumDyeColor.WHITE));
+        this.lightGrayTerracotta = registry.state2id(Blocks.STAINED_HARDENED_CLAY.getDefaultState()
+                .withProperty(BlockColored.COLOR, EnumDyeColor.SILVER));
         this.gravel = registry.state2id(Blocks.GRAVEL.getDefaultState());
         this.hayBlock = registry.state2id(Blocks.HAY_BLOCK.getDefaultState());
         this.snowBlock = registry.state2id(Blocks.SNOW.getDefaultState());

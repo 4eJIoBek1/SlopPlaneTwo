@@ -62,12 +62,12 @@ public final class BOPRoughTrees1_12 {
     static final int CELL_SIZE = 6;
     static final int MAX_CROWN_RADIUS = 7;
 
-    //Dedicated giant-tree grid (L0..L2) for Redwoods (up to 60 tall), Sacred Oaks (up to 35 tall, R=10.2 + bough lobes), Mega Firs, Mega Umbrans
+    //Dedicated giant-tree grid (L0..L2) for Redwoods (up to 60 tall), Sacred Oaks (up to 38 tall, R=12.8 + 9 bough lobes), Mega Firs, Mega Umbrans
     static final int GIANT_CELL_SIZE = 14;
-    static final int GIANT_MAX_RADIUS = 14;
+    static final int GIANT_MAX_RADIUS = 20;
 
     private static final int MAX_ACTIVE_TREES = 384;
-    private static final int SACRED_LOBE_COUNT = 7;
+    private static final int SACRED_LOBE_COUNT = 9;
 
     private final long worldSeed;
     private final int seaLevel;
@@ -322,7 +322,7 @@ public final class BOPRoughTrees1_12 {
             }
 
             int rCeil = (shape == SHAPE_SACRED_OAK)
-                    ? ((int) Math.ceil(effCrownR * 1.25f) + step)
+                    ? ((int) Math.ceil(effCrownR * 1.30f) + step)
                     : ((int) Math.ceil(effCrownR) + step);
             int dxMin = max(0, (tx - rCeil - baseX) >> level);
             int dxMax = min(size - 1, (tx + rCeil - baseX) >> level);
@@ -486,35 +486,36 @@ public final class BOPRoughTrees1_12 {
     private void prepareSacredOakLobes(int tx, int tz, int h, float crownR) {
         long sh = hashCell(0x5341435245444F4BL, tx, tz);
         long sh2 = hashCell(0x4F414B4C4F424553L, tx, tz);
+        long sh3 = hashCell(0x5341435245444252L, tx, tz);
         double baseAngle = ((sh & 0xFFFFL) / 65536.0d) * (2.0d * PI);
 
-        //Lower-mid ring (4 wide bough clusters around the tree)
-        for (int k = 0; k < 4; k++) {
-            double j1 = (((sh >>> (16 + k * 8)) & 0xFFL) / 256.0d);
-            double j2 = (((sh2 >>> (k * 8)) & 0xFFL) / 256.0d);
-            double ang = baseAngle + k * (PI * 0.5d) + (j1 - 0.5d) * 0.55d;
-            double dist = crownR * (0.48d + 0.20d * j2);
+        //Lower-mid ring (5 wide spreading bough clusters around the tree)
+        for (int k = 0; k < 5; k++) {
+            double j1 = (((sh >>> (16 + k * 9)) & 0xFFL) / 256.0d);
+            double j2 = (((sh2 >>> (k * 10)) & 0xFFL) / 256.0d);
+            double ang = baseAngle + k * (2.0d * PI / 5.0d) + (j1 - 0.5d) * 0.45d;
+            double dist = crownR * (0.58d + 0.16d * j2);
             this.sacredLobeX[k] = cos(ang) * dist;
             this.sacredLobeZ[k] = sin(ang) * dist;
-            this.sacredLobeY[k] = h * (0.44d + 0.18d * j1);
-            double lr = crownR * (0.44d + 0.10d * j2);
-            double lry = max(3.6d, h * (0.17d + 0.05d * j1));
+            this.sacredLobeY[k] = h * (0.44d + 0.14d * j1);
+            double lr = crownR * (0.42d + 0.08d * j2);
+            double lry = max(4.2d, h * (0.16d + 0.04d * j1));
             this.sacredLobeInvR2[k] = 1.0d / (lr * lr);
             this.sacredLobeInvRY2[k] = 1.0d / (lry * lry);
         }
 
-        //Upper crown ring (3 upper dome clusters)
-        for (int k = 4; k < SACRED_LOBE_COUNT; k++) {
-            int u = k - 4;
-            double j1 = (((sh >>> (48 + u * 5)) & 0x1FL) / 32.0d);
-            double j2 = (((sh2 >>> (32 + u * 8)) & 0xFFL) / 256.0d);
-            double ang = baseAngle + 0.65d + u * (2.0d * PI / 3.0d) + (j1 - 0.5d) * 0.55d;
-            double dist = crownR * (0.28d + 0.18d * j2);
+        //Upper broad shoulder ring (4 wide crown clusters)
+        for (int k = 5; k < SACRED_LOBE_COUNT; k++) {
+            int u = k - 5;
+            double j1 = (((sh3 >>> (u * 8)) & 0xFFL) / 256.0d);
+            double j2 = (((sh3 >>> (32 + u * 8)) & 0xFFL) / 256.0d);
+            double ang = baseAngle + (PI * 0.25d) + u * (PI * 0.5d) + (j1 - 0.5d) * 0.45d;
+            double dist = crownR * (0.42d + 0.16d * j2);
             this.sacredLobeX[k] = cos(ang) * dist;
             this.sacredLobeZ[k] = sin(ang) * dist;
-            this.sacredLobeY[k] = h * (0.72d + 0.14d * j1);
-            double lr = crownR * (0.42d + 0.10d * j2);
-            double lry = max(3.4d, h * (0.15d + 0.05d * j1));
+            this.sacredLobeY[k] = h * (0.74d + 0.10d * j1);
+            double lr = crownR * (0.42d + 0.08d * j2);
+            double lry = max(3.8d, h * (0.14d + 0.04d * j1));
             this.sacredLobeInvR2[k] = 1.0d / (lr * lr);
             this.sacredLobeInvRY2[k] = 1.0d / (lry * lry);
         }
@@ -558,13 +559,13 @@ public final class BOPRoughTrees1_12 {
                 return (localR - horizDist) * invStep;
             }
             case SHAPE_SACRED_OAK: {
-                //Broad sprawling multi-lobed Sacred Oak crown starting around ~24% height
+                //Broad sprawling 9-lobed Sacred Oak crown starting around ~24% height
                 if (relY < max(5, (int) (h * 0.24d)) || relY > h + 3) {
                     return -1.0d;
                 }
-                double cy = h * 0.60d;
-                double ry = max(5.0d, h * 0.30d);
-                double coreR = crownR * 0.86d;
+                double cy = h * 0.62d;
+                double ry = max(6.0d, h * 0.33d);
+                double coreR = crownR * 0.94d;
                 double dyCore = (relY - cy) / ry;
                 double best = 1.0d - sqrt(horizDistSq / (coreR * coreR) + dyCore * dyCore);
                 for (int k = 0; k < SACRED_LOBE_COUNT; k++) {
@@ -577,7 +578,7 @@ public final class BOPRoughTrees1_12 {
                     }
                 }
                 if (level <= 1) {
-                    best += 0.065d * sin(rx * 0.85d + relY * 0.65d) * cos(rz * 0.85d - relY * 0.55d);
+                    best += 0.06d * sin(rx * 0.80d + relY * 0.60d) * cos(rz * 0.80d - relY * 0.50d);
                 }
                 return best * 1.45d;
             }
@@ -1246,13 +1247,13 @@ public final class BOPRoughTrees1_12 {
                 variant(1, SHAPE_REDWOOD, bop.redwoodLog, bop.redwoodLeaves, 25, 38, 5.0f, 0.9f, 2)
         }, false, 0.0f, 0, 220, 14.0f, 0.74f, 10.0f, new int[]{bop.redwoodLeaves, bop.redwoodLeaves, v.oakLeaves}));
 
-        //Sacred Springs: GIANT SACRED OAKS (28..35 tall, broad multi-lobed organic dome!) + Flowering Large Oaks + dense bush floor!
+        //Sacred Springs: GIANT SACRED OAKS (32..38 tall, wide lush 9-lobed organic crown!) + Flowering Large Oaks + dense bush floor!
         bopMap.put("sacred_springs", profile(0.76f, new TreeVariant[]{
                 variant(4, SHAPE_BUSH, v.oakLog, v.oakLeaves, 2, 3, 2.2f, 0.5f, 1),
                 variant(3, SHAPE_OAK, v.oakLog, bop.floweringLeaves, 9, 14, 3.8f, 0.7f, 1)
-        }, 0.25f, new TreeVariant[]{
-                variant(1, SHAPE_SACRED_OAK, bop.sacredOakLog, bop.sacredOakLeaves, 28, 35, 10.2f, 1.4f, 2)
-        }, false, 0.0f, 0, 220, 11.0f, 0.84f, 18.0f, new int[]{bop.sacredOakLeaves, bop.floweringLeaves, v.oakLeaves}));
+        }, 0.32f, new TreeVariant[]{
+                variant(1, SHAPE_SACRED_OAK, bop.sacredOakLog, bop.sacredOakLeaves, 32, 38, 12.8f, 1.6f, 2)
+        }, false, 0.0f, 0, 220, 14.0f, 0.88f, 20.0f, new int[]{bop.sacredOakLeaves, bop.floweringLeaves, v.oakLeaves}));
 
         //Seasonal Forest: Rich autumn palette (Orange Autumn, Yellow Autumn, Red Maple, Dying, Oak)
         bopMap.put("seasonal_forest", profile(0.76f, new TreeVariant[]{

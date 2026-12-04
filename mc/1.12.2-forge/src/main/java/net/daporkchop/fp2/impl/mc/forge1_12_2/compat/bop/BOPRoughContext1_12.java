@@ -22,6 +22,7 @@ package net.daporkchop.fp2.impl.mc.forge1_12_2.compat.bop;
 import lombok.NonNull;
 import net.daporkchop.fp2.api.world.registry.FGameRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.FastRegistry;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.VanillaMesaSurface1_12;
 import net.minecraft.init.Biomes;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.biome.Biome;
@@ -78,7 +79,10 @@ public final class BOPRoughContext1_12 {
     private final NoiseGeneratorOctaves xyzNoiseGenA;
     private final NoiseGeneratorOctaves xyzNoiseGenB;
     private final NoiseGeneratorOctaves xyzBalanceNoiseGen;
+    private final NoiseGeneratorPerlin surfaceNoise;
     private final BOPByteNoise1_12 byteNoiseGen;
+    public final VanillaMesaSurface1_12 mesaSurface;
+    private final double[] singleSurfaceNoise = new double[1];
 
     //per-column precomputed terrain parameters (length >= regionNX * regionNZ)
     private double[] colBaseLevel = new double[0];
@@ -153,8 +157,9 @@ public final class BOPRoughContext1_12 {
         this.xyzNoiseGenA = new NoiseGeneratorOctaves(rand, 16);
         this.xyzNoiseGenB = new NoiseGeneratorOctaves(rand, 16);
         this.xyzBalanceNoiseGen = new NoiseGeneratorOctaves(rand, 8);
-        new NoiseGeneratorPerlin(rand, 4); //stoneNoiseGen (surface only, advances Random identically to BOP)
+        this.surfaceNoise = new NoiseGeneratorPerlin(rand, 4); //stoneNoiseGen in BOP (advances Random identically)
         this.byteNoiseGen = new BOPByteNoise1_12(rand);
+        this.mesaSurface = new VanillaMesaSurface1_12(snapshot.seed, snapshot.states.vanilla);
     }
 
     public void init(int baseX, int baseZ, int level) {
@@ -547,6 +552,11 @@ public final class BOPRoughContext1_12 {
             }
         }
         return this.snapshot.seaLevel;
+    }
+
+    public double sampleSurfaceNoise(int blockX, int blockZ) {
+        this.surfaceNoise.getRegion(this.singleSurfaceNoise, blockX, blockZ, 1, 1, 0.0625d, 0.0625d, 1.0d);
+        return this.singleSurfaceNoise[0];
     }
 
     public int getStateOverride(int blockX, int blockY, int blockZ, double density0, double density1, int faceEdge) {

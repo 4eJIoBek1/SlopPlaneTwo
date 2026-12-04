@@ -37,6 +37,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.biome.BiomeHills;
+import net.minecraft.world.biome.BiomeMesa;
 import net.minecraft.world.biome.BiomeSavannaMutated;
 
 import java.util.Arrays;
@@ -135,86 +136,96 @@ public class VanillaRoughGenerator1_12 extends AbstractDualContouringRoughVoxelG
         //  steep transitions get filler block (dirt/sandstone/...), and sheer cliffs/overhangs remain stone.
         //the raw density gradient points towards increasing density (downwards into solid ground at a surface),
         //  so an upward-exposed surface has ny < 0 (i.e. -ny > 0).
-        if (ny < 0.0d) {
-            double horizSq = nx * nx + nz * nz;
-            double vert = -ny;
-            double vertSq = vert * vert;
+        double horizSq = nx * nx + nz * nz;
+        double vert = -ny;
+        double vertSq = vert * vert;
 
-            if (vertSq >= 0.40d * horizSq) {
-                int canopyState = ctx.getCanopyState(blockX, blockZ);
-                if (canopyState != 0) {
-                    return canopyState;
-                }
+        if (ny < 0.0d && vertSq >= 0.40d * horizSq) {
+            int canopyState = ctx.getCanopyState(blockX, blockZ);
+            if (canopyState != 0) {
+                return canopyState;
             }
+        }
 
-            Biome biome = (Biome) this.registry().id2biome(ctx.getBiome(blockX, blockZ));
-            if (biome != null) {
-                int topId = 0;
-                int fillerId = 0;
+        Biome biome = (Biome) this.registry().id2biome(ctx.getBiome(blockX, blockZ));
+        if (biome instanceof BiomeMesa) {
+            boolean hasForest = biome == Biomes.MESA_ROCK || biome == Biomes.MUTATED_MESA_ROCK
+                    || (biome.decorator != null && biome.decorator.treesPerChunk > 0);
+            return ctx.mesaSurface.getFaceState(
+                    blockX, blockY, blockZ, level,
+                    nx, ny, nz,
+                    density0, density1, edge,
+                    ctx.columnHeight(blockX, blockZ),
+                    ctx.sampleSurfaceNoise(blockX, blockZ),
+                    this.seaLevel(), hasForest);
+        }
 
-                //Vanilla mutates topBlock/fillerBlock on singleton Biome instances during chunk gen; compute per-column via surfaceNoise instead
-                if (biome instanceof BiomeHills) {
-                    topId = ctx.states.grass;
-                    fillerId = ctx.states.dirt;
-                    if (biome == Biomes.MUTATED_EXTREME_HILLS || biome == Biomes.MUTATED_EXTREME_HILLS_WITH_TREES) {
-                        double n = ctx.sampleSurfaceNoise(blockX, blockZ);
-                        if (n < -1.0d || n > 2.0d) {
-                            topId = fillerId = ctx.states.gravel;
-                        } else if (n > 1.0d) {
-                            topId = fillerId = ctx.states.stone;
-                        }
-                    } else if (biome != Biomes.EXTREME_HILLS_WITH_TREES && biome != Biomes.EXTREME_HILLS_EDGE) {
-                        double n = ctx.sampleSurfaceNoise(blockX, blockZ);
-                        if (n > 1.0d) {
-                            topId = fillerId = ctx.states.stone;
-                        }
-                    }
-                } else if (biome instanceof BiomeSavannaMutated) {
-                    topId = ctx.states.grass;
-                    fillerId = ctx.states.dirt;
+        if (ny < 0.0d && biome != null) {
+            int topId = 0;
+            int fillerId = 0;
+
+            //Vanilla mutates topBlock/fillerBlock on singleton Biome instances during chunk gen; compute per-column via surfaceNoise instead
+            if (biome instanceof BiomeHills) {
+                topId = ctx.states.grass;
+                fillerId = ctx.states.dirt;
+                if (biome == Biomes.MUTATED_EXTREME_HILLS || biome == Biomes.MUTATED_EXTREME_HILLS_WITH_TREES) {
                     double n = ctx.sampleSurfaceNoise(blockX, blockZ);
-                    if (n > 1.75d) {
+                    if (n < -1.0d || n > 2.0d) {
+                        topId = fillerId = ctx.states.gravel;
+                    } else if (n > 1.0d) {
                         topId = fillerId = ctx.states.stone;
-                    } else if (n > -0.5d) {
-                        topId = ctx.states.coarseDirt;
                     }
-                } else if (biome == Biomes.REDWOOD_TAIGA || biome == Biomes.REDWOOD_TAIGA_HILLS
-                        || biome == Biomes.MUTATED_REDWOOD_TAIGA || biome == Biomes.MUTATED_REDWOOD_TAIGA_HILLS) {
-                    topId = ctx.states.grass;
-                    fillerId = ctx.states.dirt;
+                } else if (biome != Biomes.EXTREME_HILLS_WITH_TREES && biome != Biomes.EXTREME_HILLS_EDGE) {
                     double n = ctx.sampleSurfaceNoise(blockX, blockZ);
-                    if (n > 1.75d) {
-                        topId = ctx.states.coarseDirt;
-                    } else if (n > -0.95d) {
-                        topId = ctx.states.podzol;
-                    }
-                } else {
-                    IBlockState top = ((ATBiome1_12) biome).getTopBlock();
-                    IBlockState filler = ((ATBiome1_12) biome).getFillerBlock();
-                    topId = top != null ? this.registry().state2id(top) : 0;
-                    fillerId = filler != null ? this.registry().state2id(filler) : 0;
-                }
-
-                if (vertSq >= 1.0d * horizSq) { //gentle/moderate slopes up to 45 degrees: biome topBlock (grass/sand/snow)
-                    int surfCheckY = (level >= 4) ? (int) Math.floor(ctx.columnHeight(blockX, blockZ)) : (blockY + (1 << level) - 1);
-                    if (surfCheckY >= this.seaLevel()
-                            && (biome.getEnableSnow() || biome.getDefaultTemperature() - (surfCheckY - 64) * (0.05f / 30.0f) < 0.15f)) {
-                        return ctx.states.snowBlock;
-                    }
-                    if (topId != 0) {
-                        return topId;
-                    } else if (fillerId != 0) {
-                        return fillerId;
-                    }
-                } else if (vertSq >= 0.10d * horizSq) { //hillside slopes (~45 to ~72 degrees): pure fillerBlock (dirt/sandstone)
-                    if (fillerId != 0) {
-                        return fillerId;
-                    } else if (topId != 0) {
-                        return topId;
+                    if (n > 1.0d) {
+                        topId = fillerId = ctx.states.stone;
                     }
                 }
-                //steeper than ~72 degrees: sheer cliff, falls through to stone
+            } else if (biome instanceof BiomeSavannaMutated) {
+                topId = ctx.states.grass;
+                fillerId = ctx.states.dirt;
+                double n = ctx.sampleSurfaceNoise(blockX, blockZ);
+                if (n > 1.75d) {
+                    topId = fillerId = ctx.states.stone;
+                } else if (n > -0.5d) {
+                    topId = ctx.states.coarseDirt;
+                }
+            } else if (biome == Biomes.REDWOOD_TAIGA || biome == Biomes.REDWOOD_TAIGA_HILLS
+                    || biome == Biomes.MUTATED_REDWOOD_TAIGA || biome == Biomes.MUTATED_REDWOOD_TAIGA_HILLS) {
+                topId = ctx.states.grass;
+                fillerId = ctx.states.dirt;
+                double n = ctx.sampleSurfaceNoise(blockX, blockZ);
+                if (n > 1.75d) {
+                    topId = ctx.states.coarseDirt;
+                } else if (n > -0.95d) {
+                    topId = ctx.states.podzol;
+                }
+            } else {
+                IBlockState top = ((ATBiome1_12) biome).getTopBlock();
+                IBlockState filler = ((ATBiome1_12) biome).getFillerBlock();
+                topId = top != null ? this.registry().state2id(top) : 0;
+                fillerId = filler != null ? this.registry().state2id(filler) : 0;
             }
+
+            if (vertSq >= 1.0d * horizSq) { //gentle/moderate slopes up to 45 degrees: biome topBlock (grass/sand/snow)
+                int surfCheckY = (level >= 4) ? (int) Math.floor(ctx.columnHeight(blockX, blockZ)) : (blockY + (1 << level) - 1);
+                if (surfCheckY >= this.seaLevel()
+                        && (biome.getEnableSnow() || biome.getDefaultTemperature() - (surfCheckY - 64) * (0.05f / 30.0f) < 0.15f)) {
+                    return ctx.states.snowBlock;
+                }
+                if (topId != 0) {
+                    return topId;
+                } else if (fillerId != 0) {
+                    return fillerId;
+                }
+            } else if (vertSq >= 0.10d * horizSq) { //hillside slopes (~45 to ~72 degrees): pure fillerBlock (dirt/sandstone)
+                if (fillerId != 0) {
+                    return fillerId;
+                } else if (topId != 0) {
+                    return topId;
+                }
+            }
+            //steeper than ~72 degrees: sheer cliff, falls through to stone
         }
 
         return this.registry().state2id(Blocks.STONE.getDefaultState());

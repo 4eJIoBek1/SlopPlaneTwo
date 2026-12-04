@@ -54,6 +54,7 @@ public class VanillaRoughContext1_12 {
 
     protected final FGameRegistry registry;
     protected final VanillaRoughStates1_12 states;
+    protected final VanillaMesaSurface1_12 mesaSurface;
     protected final VanillaRoughStructures1_12 structures;
     protected final VanillaRoughTrees1_12 trees;
 
@@ -135,6 +136,8 @@ public class VanillaRoughContext1_12 {
 
         this.registry = registry;
         this.states = new VanillaRoughStates1_12(registry);
+        long seed = world.getSeed();
+        this.mesaSurface = new VanillaMesaSurface1_12(seed, this.states);
 
         String generatorOptions = world.getWorldInfo().getGeneratorOptions();
         this.settings = ChunkGeneratorSettings.Factory.jsonToFactory(generatorOptions).build();
@@ -146,7 +149,6 @@ public class VanillaRoughContext1_12 {
                 2);
         this.singleSmoothBiomes = new int[this.weightHelper.smoothDiameter() * this.weightHelper.smoothDiameter()];
 
-        long seed = world.getSeed();
         int seaLevel = world.getSeaLevel();
         boolean mapFeatures = world.getWorldInfo().isMapFeaturesEnabled();
         this.structures = new VanillaRoughStructures1_12(

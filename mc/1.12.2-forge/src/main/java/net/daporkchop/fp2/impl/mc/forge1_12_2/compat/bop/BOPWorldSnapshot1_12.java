@@ -32,6 +32,7 @@ import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldType;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.biome.BiomeHills;
+import net.minecraft.world.biome.BiomeMesa;
 import net.minecraft.world.biome.BiomeProvider;
 import net.minecraft.world.biome.BiomeSavannaMutated;
 import net.minecraft.world.gen.layer.GenLayer;
@@ -124,6 +125,7 @@ public final class BOPWorldSnapshot1_12 {
     public final boolean[] canSnow;
     public final boolean[] snowEnabled;
     public final float[] defaultTemp;
+    public final byte[] mesaKind; //0 = non-mesa, 1 = mesa, 2 = wooded mesa (MESA_ROCK)
 
     public BOPWorldSnapshot1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, @NonNull Object chunkGenerator) throws Exception {
         this.seed = world.getSeed();
@@ -272,6 +274,7 @@ public final class BOPWorldSnapshot1_12 {
         this.canSnow = new boolean[fp2BiomesCount];
         this.snowEnabled = new boolean[fp2BiomesCount];
         this.defaultTemp = new float[fp2BiomesCount];
+        this.mesaKind = new byte[fp2BiomesCount];
 
         VanillaRoughStates1_12 v = this.states.vanilla;
         for (int fp2Id = 0; fp2Id < fp2BiomesCount; fp2Id++) {
@@ -325,6 +328,10 @@ public final class BOPWorldSnapshot1_12 {
             this.canSnow[fp2Id] = biome.getRainfall() > 0.01f && topId != this.states.ice;
             this.snowEnabled[fp2Id] = biome.getEnableSnow();
             this.defaultTemp[fp2Id] = biome.getDefaultTemperature();
+            if (biome instanceof BiomeMesa) {
+                this.mesaKind[fp2Id] = (biome == Biomes.MESA_ROCK || biome == Biomes.MUTATED_MESA_ROCK
+                        || (biome.decorator != null && biome.decorator.treesPerChunk > 0)) ? (byte) 2 : (byte) 1;
+            }
         }
     }
 
