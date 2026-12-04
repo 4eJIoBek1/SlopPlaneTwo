@@ -148,10 +148,19 @@ public abstract class AbstractExactVoxelGenerator extends AbstractVoxelGenerator
                         data.edges = edges;
 
                         for (int edge = 0; edge < EDGE_COUNT; edge++) {
-                            if ((edges & (EDGE_DIR_MASK << (edge << 1))) != EDGE_DIR_NONE) {
+                            int edgeDir = (edges >> (edge << 1)) & EDGE_DIR_MASK;
+                            if (edgeDir != EDGE_DIR_NONE) {
                                 //((edges >> (edge << 1) >> 1) & 1) is 1 if the face is negative, 0 otherwise
-                                int i = EDGE_VERTEX_MAP[(edge << 1) | ((edges >> (edge << 1) >> 1) & 1)];
-                                data.states[edge] = stateCache[cacheIndex(dx + ((i >> 2) & 1), dy + ((i >> 1) & 1), dz + (i & 1))];
+                                int i = EDGE_VERTEX_MAP[(edge << 1) | ((edgeDir >> 1) & 1)];
+                                int faceState = stateCache[cacheIndex(dx + ((i >> 2) & 1), dy + ((i >> 1) & 1), dz + (i & 1))];
+                                if (edge == 1 && edgeDir == EDGE_DIR_POSITIVE) {
+                                    //If a thin surface cover (e.g. snow layer) sits directly above this upward-facing surface, paint the top face with it
+                                    int cover = this.extendedStateRegistryData().surfaceCoverState(stateCache[cacheIndex(dx + 1, dy + 1, dz + 1)]);
+                                    if (cover != 0) {
+                                        faceState = cover;
+                                    }
+                                }
+                                data.states[edge] = faceState;
                             }
                         }
 

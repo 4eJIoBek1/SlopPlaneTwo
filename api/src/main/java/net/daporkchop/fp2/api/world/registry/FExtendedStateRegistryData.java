@@ -69,4 +69,17 @@ public interface FExtendedStateRegistryData {
      * @throws IndexOutOfBoundsException if {@code state} is not a valid state ID
      */
     byte packedLightAttrs(int state) throws IndexOutOfBoundsException;
+
+    /**
+     * If this state is a thin non-solid surface cover (such as a thin snow layer) that should paint the top face of
+     * the solid block directly beneath it rather than forming a full voxel cube, returns the opaque replacement state ID
+     * to use for that top face; otherwise returns {@code 0}.
+     *
+     * @param state the state ID
+     * @return the surface cover replacement state ID, or {@code 0} if none
+     * @throws IndexOutOfBoundsException if {@code state} is not a valid state ID
+     */
+    default int surfaceCoverState(int state) throws IndexOutOfBoundsException {
+        return 0;
+    }
 }

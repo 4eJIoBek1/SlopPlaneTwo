@@ -22,6 +22,7 @@ package net.daporkchop.fp2.impl.mc.forge1_12_2.world.registry;
 import lombok.NonNull;
 import net.daporkchop.fp2.core.world.registry.AbstractDenseExtendedStateRegistryData;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vs.ValkyrienSkiesCompat1_12;
+import net.minecraft.block.BlockSnow;
 import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
@@ -47,13 +48,30 @@ public final class ExtendedStateRegistryData1_12 extends AbstractDenseExtendedSt
         }
         if (ValkyrienSkiesCompat1_12.isInvisibleLodBlock(state)) {
             return BLOCK_TYPE_INVISIBLE;
-        } else if (state.isOpaqueCube() || state.getMaterial() == Material.SNOW || state.getBlock() == Blocks.GRASS_PATH) {
+        }
+        if (state.getBlock() == Blocks.SNOW_LAYER) {
+            int layers = state.getPropertyKeys().contains(BlockSnow.LAYERS) ? state.getValue(BlockSnow.LAYERS) : 1;
+            return layers >= 5 ? BLOCK_TYPE_OPAQUE : BLOCK_TYPE_INVISIBLE;
+        }
+        if (state.isOpaqueCube() || state.getBlock() == Blocks.GRASS_PATH) {
             return BLOCK_TYPE_OPAQUE;
         } else if (state.getMaterial().isSolid() || state.getMaterial().isLiquid()) {
             return BLOCK_TYPE_TRANSPARENT;
         } else {
             return BLOCK_TYPE_INVISIBLE;
         }
+    }
+
+    @Override
+    protected int surfaceCoverState(int id, IBlockState state) {
+        if (state.getBlock() == Blocks.SNOW_LAYER) {
+            int layers = state.getPropertyKeys().contains(BlockSnow.LAYERS) ? state.getValue(BlockSnow.LAYERS) : 1;
+            if (layers < 5) {
+                int snowId = this.registry().state2id(Blocks.SNOW.getDefaultState());
+                return snowId > 0 ? snowId : 0;
+            }
+        }
+        return 0;
     }
 
     @Override

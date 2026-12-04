@@ -78,7 +78,7 @@ vec2 texUvFactor(vec3 normal, vec3 pos)  {
     return texUvFactor(normal, pos, fs_in_base_pos);
 }
 
-vec4 sampleTerrain(vec3 normal)  {
+vec4 sampleTerrain(vec3 normal, out vec4 baseQuadCoords, out float baseTint)  {
     vec2 factor = texUvFactor(normal, fs_in_pos);
 
     uint state = fs_in_state;
@@ -92,6 +92,8 @@ vec4 sampleTerrain(vec3 normal)  {
     PackedBakedQuad quad = quadIndexToQuad(list.first);
     vec4 quadCoords = quad.coords;
     float tint = quad.tint;
+    baseQuadCoords = quadCoords;
+    baseTint = tint;
 
     vec2 uv = mix(quadCoords.st, quadCoords.pq, factor);
     vec4 color_out = textureGrad(TEXTURE_ATLAS_SAMPLER_NAME, mix(quadCoords.st, quadCoords.pq, fract(factor)), dFdx(uv), dFdy(uv));
@@ -118,4 +120,31 @@ vec4 sampleTerrain(vec3 normal)  {
     }
 
     return color_out;
+}
+
+vec4 sampleTerrain(vec3 normal) {
+    vec4 unusedCoords;
+    float unusedTint;
+    return sampleTerrain(normal, unusedCoords, unusedTint);
+}
+
+vec3 sampleSolidHoleFill(vec4 quadCoords, float tint) {
+    vec3 sumRgb = vec3(0.0);
+    float weight = 0.0;
+    for (int iy = 0; iy < 4; iy++) {
+        float v = 0.125 + 0.25 * float(iy);
+        for (int ix = 0; ix < 4; ix++) {
+            float u = 0.125 + 0.25 * float(ix);
+            vec4 s = textureLod(TEXTURE_ATLAS_SAMPLER_NAME, mix(quadCoords.st, quadCoords.pq, vec2(u, v)), 0.0);
+            if (s.a > 0.1) {
+                sumRgb += s.rgb;
+                weight += 1.0;
+            }
+        }
+    }
+    if (weight > 0.0) {
+        vec3 avgRgb = (sumRgb / weight) * max(fs_in_color, vec3(tint));
+        return max(avgRgb * 0.65, vec3(0.04));
+    }
+    return max(fs_in_color * 0.45, vec3(0.04));
 }

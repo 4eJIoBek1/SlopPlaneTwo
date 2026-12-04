@@ -56,6 +56,7 @@ import net.minecraft.init.MobEffects;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldType;
@@ -75,6 +76,10 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import org.lwjgl.opengl.GL11;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -108,37 +113,95 @@ public class FP2Vanilla1_12 {
      */
     @SideOnly(Side.CLIENT)
     public static final class FogEventFix {
+        private static final int FOG_KERNEL_RADIUS = 20;
+        private static final double FOG_KERNEL_AREA = (FOG_KERNEL_RADIUS * 2.0d) * (FOG_KERNEL_RADIUS * 2.0d);
+
         private static boolean bopFogLookupDone;
         private static Class<?> bopBiomeClass;
-        private static Method bopGetFogDensityMethod;
+        private static MethodHandle bopGetFogDensityHandle;
+
+        private final BlockPos.MutableBlockPos scratchPos = new BlockPos.MutableBlockPos();
+        private WeakReference<World> lastWorld;
+        private int lastPosX = Integer.MIN_VALUE;
+        private int lastPosZ = Integer.MIN_VALUE;
+        private boolean cachedHasBop;
+        private double cachedFoggyWeight;
+        private double cachedFoggyInvDistSum;
+        private double cachedFoggyScaleSum;
+
+        private static void ensureBopLookup() {
+            if (bopFogLookupDone) {
+                return;
+            }
+            try {
+                Class<?> cls = Class.forName("biomesoplenty.common.biome.BOPBiome");
+                Method m = cls.getMethod("getFogDensity", BlockPos.class);
+                bopGetFogDensityHandle = MethodHandles.publicLookup().unreflect(m)
+                        .asType(MethodType.methodType(float.class, Biome.class, BlockPos.class));
+                bopBiomeClass = cls;
+            } catch (Throwable ignored) {
+                bopBiomeClass = null;
+                bopGetFogDensityHandle = null;
+            } finally {
+                bopFogLookupDone = true;
+            }
+        }
 
         private static float getBopFogDensity(Biome biome, BlockPos pos) {
-            if (!bopFogLookupDone) {
-                try {
-                    bopBiomeClass = Class.forName("biomesoplenty.common.biome.BOPBiome");
-                    bopGetFogDensityMethod = bopBiomeClass.getMethod("getFogDensity", BlockPos.class);
-                } catch (ReflectiveOperationException ignored) {
-                    bopBiomeClass = null;
-                    bopGetFogDensityMethod = null;
-                } finally {
-                    bopFogLookupDone = true;
+            try {
+                return (float) bopGetFogDensityHandle.invokeExact(biome, pos);
+            } catch (Throwable ignored) {
+                return 1.0f;
+            }
+        }
+
+        private void sampleFogNeighborhood(World world, Entity entity, int playerX, int playerZ) {
+            boolean hasBop = false;
+            double foggyWeight = 0.0d;
+            double foggyInvDistSum = 0.0d;
+            double foggyScaleSum = 0.0d;
+
+            double fracX = entity.posX - (double) playerX;
+            double fracZ = entity.posZ - (double) playerZ;
+            int r = FOG_KERNEL_RADIUS;
+
+            for (int x = -r; x <= r; x++) {
+                double wx = (x == -r) ? (1.0d - fracX) : (x == r ? fracX : 1.0d);
+                for (int z = -r; z <= r; z++) {
+                    double wz = (z == -r) ? (1.0d - fracZ) : (z == r ? fracZ : 1.0d);
+                    double w = wx * wz;
+                    if (w <= 0.0d) {
+                        continue;
+                    }
+                    this.scratchPos.setPos(playerX + x, 0, playerZ + z);
+                    Biome biome = world.getBiome(this.scratchPos);
+                    if (!bopBiomeClass.isInstance(biome)) {
+                        continue;
+                    }
+                    hasBop = true;
+                    float density = getBopFogDensity(biome, this.scratchPos);
+                    if (density < 0.995f) {
+                        double clamped = Math.max(0.0d, (double) density);
+                        double biomeDist = Math.max(16.0d, 240.0d * clamped);
+                        double biomeScale = 0.1d * (1.0d - clamped) + 0.75d * clamped;
+                        foggyWeight += w;
+                        foggyInvDistSum += w / biomeDist;
+                        foggyScaleSum += w * biomeScale;
+                    }
                 }
             }
-            if (bopBiomeClass != null && bopBiomeClass.isInstance(biome)) {
-                try {
-                    return ((Number) bopGetFogDensityMethod.invoke(biome, pos)).floatValue();
-                } catch (ReflectiveOperationException ignored) {
-                    return 1.0f;
-                }
-            }
-            return 1.0f;
+
+            this.lastWorld = new WeakReference<>(world);
+            this.lastPosX = playerX;
+            this.lastPosZ = playerZ;
+            this.cachedHasBop = hasBop;
+            this.cachedFoggyWeight = foggyWeight;
+            this.cachedFoggyInvDistSum = foggyInvDistSum;
+            this.cachedFoggyScaleSum = foggyScaleSum;
         }
 
         @SubscribeEvent(priority = EventPriority.LOWEST)
         public void onRenderFog(EntityViewRenderEvent.RenderFogEvent event) {
-            if (event.getFogMode() < 0 || event.getFarPlaneDistance() <= 256.0f) {
-                return;
-            }
             if (event.getState().getMaterial().isLiquid()) {
                 return;
             }
@@ -149,25 +212,45 @@ public class FP2Vanilla1_12 {
             if (!FP2Core.fp2().client().currentPlayer().map(IFarPlayerClient::activeContext).isPresent()) {
                 return;
             }
-
-            BlockPos pos = new BlockPos(entity.posX, entity.posY, entity.posZ);
-            float bopDensity = getBopFogDensity(entity.world.getBiome(pos), pos);
-            float targetEnd = event.getFarPlaneDistance();
-            float currentEnd = GL11.glGetFloat(GL11.GL_FOG_END);
-
-            if (bopDensity >= 0.99f) {
-                if (currentEnd < targetEnd - 1.0f) {
-                    GL11.glFogf(GL11.GL_FOG_START, targetEnd * 0.75f);
-                    GL11.glFogf(GL11.GL_FOG_END, targetEnd);
-                }
-            } else {
-                //Guard intentionally dense biome fog (e.g. Ominous Woods / Wasteland) against BOP negative/underflow fog distances.
-                float minSafeEnd = Math.max(24.0f, 240.0f * bopDensity);
-                if (currentEnd < minSafeEnd - 2.0f) {
-                    GL11.glFogf(GL11.GL_FOG_START, minSafeEnd * 0.25f);
-                    GL11.glFogf(GL11.GL_FOG_END, minSafeEnd);
-                }
+            ensureBopLookup();
+            if (bopBiomeClass == null) {
+                return;
             }
+
+            World world = entity.world;
+            int playerX = MathHelper.floor(entity.posX);
+            int playerZ = MathHelper.floor(entity.posZ);
+            if (world.provider.doesXZShowFog(playerX, playerZ)
+                    || Minecraft.getMinecraft().ingameGUI.getBossOverlay().shouldCreateFog()) {
+                return;
+            }
+
+            if (this.lastWorld == null || this.lastWorld.get() != world
+                    || playerX != this.lastPosX || playerZ != this.lastPosZ) {
+                this.sampleFogNeighborhood(world, entity, playerX, playerZ);
+            }
+
+            if (!this.cachedHasBop) {
+                return;
+            }
+
+            double normalFar = Math.max(1.0d, (double) event.getFarPlaneDistance());
+            double finalEnd;
+            double finalScale;
+            if (this.cachedFoggyWeight <= 1e-6d) {
+                finalEnd = normalFar;
+                finalScale = 0.75d;
+            } else {
+                double t = Math.min(1.0d, Math.max(0.0d, this.cachedFoggyWeight / FOG_KERNEL_AREA));
+                double avgInvFoggyDist = this.cachedFoggyInvDistSum / this.cachedFoggyWeight;
+                double avgFoggyScale = this.cachedFoggyScaleSum / this.cachedFoggyWeight;
+                double blendedInvDist = t * avgInvFoggyDist + (1.0d - t) / normalFar;
+                finalEnd = Math.min(normalFar, 1.0d / blendedInvDist);
+                finalScale = t * avgFoggyScale + (1.0d - t) * 0.75d;
+            }
+
+            GL11.glFogf(GL11.GL_FOG_START, event.getFogMode() < 0 ? 0.0f : (float) (finalEnd * finalScale));
+            GL11.glFogf(GL11.GL_FOG_END, (float) finalEnd);
         }
     }
 

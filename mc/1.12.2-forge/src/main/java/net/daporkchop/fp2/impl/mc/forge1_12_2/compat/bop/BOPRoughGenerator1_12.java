@@ -41,7 +41,9 @@ import static java.lang.Math.*;
 import static net.daporkchop.fp2.core.engine.EngineConstants.*;
 
 /**
- * Rough voxel generator for Biomes O' Plenty overworld worlds ({@code ChunkGeneratorOverworldBOP}).
+ * Rough voxel generator for Biomes O' Plenty overworld worlds ({@code ChunkGeneratorOverworldBOP}),
+ * overlaid with procedural BOP trees, giant redwoods/sacred oaks, giant mushrooms & flowers,
+ * far-LOD forest canopy, and BOP/vanilla surface structures (including custom-block BOP villages).
  */
 public class BOPRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGenerator<BOPRoughContext1_12> {
     protected final BOPWorldSnapshot1_12 snapshot;
@@ -102,7 +104,7 @@ public class BOPRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
             }
         }
 
-        //terrain
+        //terrain + structures + trees/canopy
         ctx.get3d(densityMap[1], baseY + (CACHE_MIN << level));
 
         this.dualContour(baseX, baseY, baseZ, level, tile, densityMap, ctx);
@@ -114,17 +116,39 @@ public class BOPRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
             return this.snapshot.waterStateId;
         }
 
+        //explicit per-voxel overrides from rough structures, individual trees/giant features (L0..L2), or L3 canopy
+        int override = ctx.getStateOverride(blockX, blockY, blockZ, density0, density1, edge);
+        if (override != 0) {
+            return override;
+        }
+
         if (ny < 0.0d) {
+            double horizSq = nx * nx + nz * nz;
+            double vert = -ny;
+            double vertSq = vert * vert;
+
+            int canopyState = ctx.getCanopyState(blockX, blockY, blockZ, density0, density1, edge, vertSq >= 0.40d * horizSq);
+            if (canopyState != 0) {
+                return canopyState;
+            }
+
             int biomeId = ctx.getBiome(blockX, blockZ);
             if (biomeId >= 0 && biomeId < this.snapshot.topStateId.length) {
-                double horizSq = nx * nx + nz * nz;
-                double vert = -ny;
-                double vertSq = vert * vert;
-
                 if (vertSq >= 1.0d * horizSq) {
-                    return blockY < this.snapshot.seaLevel - 1
-                            ? this.snapshot.seaFloorStateId[biomeId]
-                            : this.snapshot.topStateId[biomeId];
+                    if (blockY < this.snapshot.seaLevel - 1) {
+                        return this.snapshot.seaFloorStateId[biomeId];
+                    }
+                    if (this.snapshot.canSnow[biomeId]) {
+                        int surfCheckY = (level >= BOPRoughContext1_12.HEIGHT_FIELD_LEVEL)
+                                ? (int) Math.floor(ctx.columnHeight(blockX, blockZ))
+                                : (blockY + (1 << level) - 1);
+                        if (surfCheckY >= this.snapshot.seaLevel
+                                && (this.snapshot.snowEnabled[biomeId]
+                                        || this.snapshot.defaultTemp[biomeId] - (surfCheckY - 64) * (0.05f / 30.0f) < 0.15f)) {
+                            return this.snapshot.states.vanilla.snowBlock;
+                        }
+                    }
+                    return this.snapshot.topStateId[biomeId];
                 } else if (vertSq >= 0.10d * horizSq) {
                     return this.snapshot.fillerStateId[biomeId];
                 }
@@ -136,10 +160,11 @@ public class BOPRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
 
     @Override
     protected void populateVoxelBlockData(int blockX, int blockY, int blockZ, int level, double nx, double ny, double nz, TileData data, BOPRoughContext1_12 ctx) {
+        int blockLight = ctx.isSeaLanternNear(blockX, blockY, blockZ) ? 15 : 0;
         blockY++;
 
         int seaLevel = this.snapshot.seaLevel >> level << level;
-        data.light = BlockLevelConstants.packLight(blockY < seaLevel ? max(15 - (seaLevel - blockY) * 3, 0) : 15, 0);
+        data.light = BlockLevelConstants.packLight(blockY < seaLevel ? max(15 - (seaLevel - blockY) * 3, 0) : 15, blockLight);
         data.biome = ctx.getBiome(blockX, blockZ);
     }
 }

@@ -40,6 +40,7 @@ public abstract class AbstractDenseExtendedStateRegistryData<STATE> implements F
     private final byte[] types;
     private final byte[] waterFlags;
     private final byte[] lightAttrs;
+    private final int[] surfaceCoverStates;
 
     public AbstractDenseExtendedStateRegistryData(@NonNull FGameRegistry registry) {
         this.registry = registry;
@@ -48,6 +49,7 @@ public abstract class AbstractDenseExtendedStateRegistryData<STATE> implements F
         byte[] types = new byte[length];
         byte[] waterFlags = new byte[length];
         byte[] lightAttrs = new byte[length];
+        int[] surfaceCoverStates = new int[length];
         for (int id = 0; id < length; id++) {
             STATE state = uncheckedCast(registry.id2state(id));
 
@@ -61,10 +63,12 @@ public abstract class AbstractDenseExtendedStateRegistryData<STATE> implements F
             types[id] = (byte) type;
             waterFlags[id] = (byte) (this.isWater(id, state) ? 1 : 0);
             lightAttrs[id] = BlockLevelConstants.packLightAttrs(lightOpacity, lightEmission);
+            surfaceCoverStates[id] = this.surfaceCoverState(id, state);
         }
         this.types = types;
         this.waterFlags = waterFlags;
         this.lightAttrs = lightAttrs;
+        this.surfaceCoverStates = surfaceCoverStates;
     }
 
     protected abstract int type(int id, STATE state);
@@ -74,6 +78,10 @@ public abstract class AbstractDenseExtendedStateRegistryData<STATE> implements F
     protected abstract int lightOpacity(int id, STATE state);
 
     protected abstract int lightEmission(int id, STATE state);
+
+    protected int surfaceCoverState(int id, STATE state) {
+        return 0;
+    }
 
     @Override
     public final byte type(int state) throws IndexOutOfBoundsException {
@@ -88,5 +96,10 @@ public abstract class AbstractDenseExtendedStateRegistryData<STATE> implements F
     @Override
     public final byte packedLightAttrs(int state) throws IndexOutOfBoundsException {
         return this.lightAttrs[state];
+    }
+
+    @Override
+    public final int surfaceCoverState(int state) throws IndexOutOfBoundsException {
+        return this.surfaceCoverStates[state];
     }
 }

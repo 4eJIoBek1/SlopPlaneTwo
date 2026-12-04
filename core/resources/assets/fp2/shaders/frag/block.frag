@@ -30,7 +30,9 @@
 
 vec4 computeBlockColor(vec3 normal) {
     //initial block texture sample
-    vec4 frag_color = sampleTerrain(normal);
+    vec4 baseQuadCoords;
+    float baseTint;
+    vec4 frag_color = sampleTerrain(normal, baseQuadCoords, baseTint);
 
 #ifdef FP2_CUTOUT
     //this is the cutout pass, emulate legacy opengl alpha testing
@@ -42,7 +44,7 @@ vec4 computeBlockColor(vec3 normal) {
     //instead of sky void; using u_alphaRefCutout (0.1) matches vanilla CUTOUT_MIPPED on OptiFine mipmaps
     //and leaves translucent water (alpha ~0.8) untouched
     if (frag_color.a <= u_alphaRefCutout) {
-        frag_color.rgb = max(fs_in_color * 0.45, vec3(0.04));
+        frag_color.rgb = sampleSolidHoleFill(baseQuadCoords, baseTint);
         frag_color.a = 1.0;
     }
 #endif
