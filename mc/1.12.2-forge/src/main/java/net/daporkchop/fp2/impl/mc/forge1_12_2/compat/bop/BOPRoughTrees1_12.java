@@ -57,6 +57,7 @@ public final class BOPRoughTrees1_12 {
     public static final int SHAPE_BIG_FLOWER_RED = 15;
     public static final int SHAPE_BIG_FLOWER_YELLOW = 16;
     public static final int SHAPE_MANGROVE = 17;
+    public static final int SHAPE_DARK_OAK = 18;
 
     //Normal tree/feature grid (L0..L2)
     static final int CELL_SIZE = 6;
@@ -350,6 +351,8 @@ public final class BOPRoughTrees1_12 {
                 trunkTopY = ty + h;
             } else if (shape == SHAPE_MANGROVE) {
                 trunkTopY = (level == 1) ? ty + max(2, h - 2) : ty + h - 1;
+            } else if (shape == SHAPE_DARK_OAK) {
+                trunkTopY = ty + h - 2;
             } else if (level == 1 && !mega) {
                 trunkTopY = ty + max(2, h - 3);
             } else {
@@ -813,6 +816,17 @@ public final class BOPRoughTrees1_12 {
                 double norm = sqrt(horizDistSq / (crownR * crownR) + dy * dy);
                 return (1.0d - norm) * 1.25d;
             }
+            case SHAPE_DARK_OAK: {
+                //Wide flattened canopy characteristic of Dark Oak trees in Roofed Forest
+                double ry = (level == 2) ? 2.4d : (level == 1 ? 2.0d : 1.85d);
+                double cy = h - 0.8d;
+                if (relY < cy - ry - 1.0d || relY > cy + ry + 1.0d) {
+                    return -1.0d;
+                }
+                double dy = (relY - cy) / ry;
+                double norm = sqrt(horizDistSq / (crownR * crownR) + dy * dy);
+                return (1.0d - norm) * 1.4d;
+            }
             default: {
                 //SHAPE_OAK
                 double ry = (level == 2) ? max(3.25d, crownR * 0.90d) : max(level == 1 ? 2.6d : 2.2d, crownR * 0.90d);
@@ -945,10 +959,10 @@ public final class BOPRoughTrees1_12 {
         regVanilla(table, Biomes.MUTATED_BIRCH_FOREST_HILLS, vTallBirch);
 
         BiomeTreeProfile vRoofed = profile(0.88f, new TreeVariant[]{
-                variant(13, SHAPE_OAK, v.darkOakLog, v.darkOakLeaves, 7, 10, 3.6f, 0.7f, 2),
+                variant(13, SHAPE_DARK_OAK, v.darkOakLog, v.darkOakLeaves, 6, 8, 3.7f, 0.5f, 2),
                 variant(1, SHAPE_MUSHROOM_RED, v.mushroomStem, v.redMushroomCap, 5, 7, 2.8f, 0.4f, 1),
                 variant(1, SHAPE_MUSHROOM_BROWN, v.mushroomStem, v.brownMushroomCap, 5, 7, 3.2f, 0.4f, 1)
-        }, 0.0f, null, false, 0.0f, 0, 220, 7.5f, 0.97f, 0.0f, new int[]{v.darkOakLeaves});
+        }, 0.0f, null, false, 0.0f, 0, 220, 6.5f, 0.97f, 0.0f, new int[]{v.darkOakLeaves});
         regVanilla(table, Biomes.ROOFED_FOREST, vRoofed);
         regVanilla(table, Biomes.MUTATED_ROOFED_FOREST, vRoofed);
 

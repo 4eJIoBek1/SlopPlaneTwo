@@ -31,7 +31,9 @@ import net.daporkchop.fp2.core.client.key.KeyCategory;
 import net.daporkchop.fp2.core.client.listener.FramebufferResizeListener;
 import net.daporkchop.fp2.core.client.player.IFarPlayerClient;
 import net.daporkchop.fp2.core.client.render.RenderManager;
+import net.daporkchop.fp2.core.config.FP2Config;
 import net.daporkchop.fp2.core.minecraft.util.log.ChatLogger;
+import net.daporkchop.fp2.core.network.packet.standard.client.CPacketClientConfig;
 import net.daporkchop.fp2.core.util.threading.futureexecutor.FutureExecutor;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.FP2Forge1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.client.ATMinecraft1_12;
@@ -56,6 +58,7 @@ import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.InputEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
@@ -81,6 +84,7 @@ public class FP2Client1_12 extends FP2Client {
     private final Minecraft mc;
 
     private final Map<KeyBinding, Runnable> keyBindings = new IdentityHashMap<>();
+    private int lastSyncedVanillaRenderDistance = -1;
 
     private static int queryDefaultFramebufferStencilBits() {
         int prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
@@ -146,6 +150,27 @@ public class FP2Client1_12 extends FP2Client {
 
         //register resource reload listener
         ((ATMinecraft1_12) this.mc).getResourceManager().registerReloadListener(new ResourceReloadListener1_12(this));
+
+        //sync cutoff distance to initial vanilla render distance if auto-matching is enabled
+        this.syncAutoCutoffDistance();
+    }
+
+    private void syncAutoCutoffDistance() {
+        int rd = this.mc.gameSettings.renderDistanceChunks;
+        if (rd == this.lastSyncedVanillaRenderDistance) {
+            return;
+        }
+        this.lastSyncedVanillaRenderDistance = rd;
+
+        FP2Config cfg = this.fp2().globalConfig();
+        if (cfg.autoCutoffDistance()) {
+            int target = FP2Config.recommendedCutoffDistance(rd);
+            if (cfg.cutoffDistance() != target) {
+                this.fp2().globalConfig(cfg.withCutoffDistance(target));
+            } else if (cfg.limitMaxLevelsByVram() && this.detectedVramBytes() > 0L) {
+                this.currentPlayer().ifPresent(player -> player.send(CPacketClientConfig.create(this.effectiveClientConfig(cfg))));
+            }
+        }
     }
 
     @Override
@@ -231,6 +256,13 @@ public class FP2Client1_12 extends FP2Client {
                 handler.run();
             }
         });
+    }
+
+    @SubscribeEvent
+    public void clientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            this.syncAutoCutoffDistance();
+        }
     }
 
     @SubscribeEvent

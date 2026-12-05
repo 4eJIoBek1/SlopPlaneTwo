@@ -38,6 +38,7 @@ public final class VanillaRoughTrees1_12 {
     private static final int SHAPE_ACACIA = 2;
     private static final int SHAPE_JUNGLE = 3;
     private static final int SHAPE_MUSHROOM = 4;
+    private static final int SHAPE_DARK_OAK = 5;
 
     private static final int CELL_SIZE = 6;
     private static final int MAX_CROWN_RADIUS = 7;
@@ -88,7 +89,7 @@ public final class VanillaRoughTrees1_12 {
         this.reg(Biomes.MUTATED_BIRCH_FOREST_HILLS, tallBirch);
 
         //Roofed Forest (Dark Oak + occasional Giant Mushrooms)
-        TreeProfile roofed = new TreeProfile(SHAPE_OAK, 0.88f, s.darkOakLog, s.darkOakLeaves, s.mushroomStem, s.redMushroomCap, 0.06f, 7, 10, 3.6f, 0.20f, false, 0, 7.5f, 0.97f);
+        TreeProfile roofed = new TreeProfile(SHAPE_DARK_OAK, 0.88f, s.darkOakLog, s.darkOakLeaves, s.mushroomStem, s.redMushroomCap, 0.06f, 6, 8, 3.7f, 0.0f, false, 0, 6.5f, 0.97f);
         this.reg(Biomes.ROOFED_FOREST, roofed);
         this.reg(Biomes.MUTATED_ROOFED_FOREST, roofed);
 
@@ -371,7 +372,7 @@ public final class VanillaRoughTrees1_12 {
 
             //At L1 (step=2) stop normal tree trunks below the canopy so 2-block trunks don't eat the leaf crown
             int trunkTopY;
-            if (shape == SHAPE_MUSHROOM) {
+            if (shape == SHAPE_MUSHROOM || shape == SHAPE_DARK_OAK) {
                 trunkTopY = ty + h - 2;
             } else if (level == 1 && !mega) {
                 trunkTopY = ty + max(2, h - 3);
@@ -390,7 +391,7 @@ public final class VanillaRoughTrees1_12 {
 
                     boolean inTrunkXZ;
                     if (level == 0) {
-                        double th = mega ? 1.1d : 0.55d;
+                        double th = (mega || shape == SHAPE_DARK_OAK) ? 1.05d : 0.55d;
                         inTrunkXZ = adx <= th && adz <= th;
                     } else if (level == 1) {
                         if (mega) {
@@ -491,8 +492,19 @@ public final class VanillaRoughTrees1_12 {
                 }
                 return d;
             }
+            case SHAPE_DARK_OAK: {
+                //Wide flattened canopy characteristic of Dark Oak trees in Roofed Forest
+                double ry = (level == 2) ? 2.4d : (level == 1 ? 2.0d : 1.85d);
+                double cy = h - 0.8d;
+                if (relY < cy - ry - 1.0d || relY > cy + ry + 1.0d) {
+                    return -1.0d;
+                }
+                double dy = (relY - cy) / ry;
+                double norm = sqrt(horizDistSq / (crownR * crownR) + dy * dy);
+                return (1.0d - norm) * 1.4d;
+            }
             default: {
-                //SHAPE_OAK (Oak, Birch, Dark Oak, Swamp Oak)
+                //SHAPE_OAK (Oak, Birch, Swamp Oak)
                 double ry = max(level >= 1 ? 2.6d : 2.2d, crownR * 0.90d);
                 double cy = h - ry * 0.58d;
                 if (relY < cy - ry - 1.0d || relY > cy + ry + 1.0d) {

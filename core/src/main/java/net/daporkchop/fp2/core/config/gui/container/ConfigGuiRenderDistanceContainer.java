@@ -56,7 +56,9 @@ public class ConfigGuiRenderDistanceContainer extends VerticallyStackedContainer
                 new ColumnsContainer(context, elements),
                 new GuiDynamicLabel(context, MODID + ".config.menu.", access,
                         (config, langKey) -> {
-                            long renderDistanceBlocks = config.effectiveRenderDistanceBlocks();
+                            int effectiveCutoff = effectiveCutoff(config);
+                            int effectiveLevels = effectiveMaxLevels(config, effectiveCutoff);
+                            long renderDistanceBlocks = (long) effectiveCutoff << (effectiveLevels - 1);
 
                             return new LabelContents(
                                     "labelEquivalentRenderDistance",
@@ -68,7 +70,9 @@ public class ConfigGuiRenderDistanceContainer extends VerticallyStackedContainer
                             //  to almost exactly 1/4 when cutoff was reduced to 512
                             //  -> for vanilla-style worlds, we can imagine the world as being conceptually flat
 
-                            long renderDistanceBlocks = config.effectiveRenderDistanceBlocks();
+                            int effectiveCutoff = effectiveCutoff(config);
+                            int effectiveLevels = effectiveMaxLevels(config, effectiveCutoff);
+                            long renderDistanceBlocks = (long) effectiveCutoff << (effectiveLevels - 1);
                             long renderDistanceChunks = renderDistanceBlocks >> 4L;
 
                             //test case with 1024 cutoff had 65247 tiles loaded, use that to compute average tile count
@@ -77,8 +81,8 @@ public class ConfigGuiRenderDistanceContainer extends VerticallyStackedContainer
 
                             double avgVoxelTilesPerColumn = testCaseLoadedTiles / (double) sq(asrRound(testCaseCutoff, T_SHIFT) * 2L + 1L);
 
-                            long estimatedTileColumns = sq(asrRound(config.cutoffDistance(), T_SHIFT) * 2L + 1L) * config.maxLevels();
-                            long estimatedChunkColumns = sq(renderDistanceChunks * 2L + 1L) * config.maxLevels();
+                            long estimatedTileColumns = sq(asrRound(effectiveCutoff, T_SHIFT) * 2L + 1L) * effectiveLevels;
+                            long estimatedChunkColumns = sq(renderDistanceChunks * 2L + 1L) * effectiveLevels;
 
                             double estimatedVoxelTiles = estimatedTileColumns * avgVoxelTilesPerColumn;
                             double estimatedChunkTiles = estimatedChunkColumns * avgVoxelTilesPerColumn;
@@ -91,21 +95,9 @@ public class ConfigGuiRenderDistanceContainer extends VerticallyStackedContainer
                                     performanceFactor);
                         },
                         (config, langKey) -> {
-                            //approximation: tested in a vanilla world, 1024 cutoff with 1 level used about 688MiB and went down
-                            //  to almost exactly 1/4 when cutoff was reduced to 512
-                            //  -> for vanilla-style worlds, we can imagine the world as being conceptually flat
-
-                            //test case with 1024 cutoff had 65247 tiles loaded and used 689MiB, use that to compute average VRAM usage per tile
-                            int testCaseCutoff = 1024;
-                            int testCaseLoadedTiles = 65247;
-                            long testCaseVRAM = 689L * 1024L * 1024L;
-
-                            double avgVoxelTilesPerColumn = testCaseLoadedTiles / (double) sq(asrRound(testCaseCutoff, T_SHIFT) * 2L + 1L);
-                            double avgVRAMPerVoxelTile = testCaseVRAM / (double) testCaseLoadedTiles;
-
-                            long estimatedTileColumns = sq(asrRound(config.cutoffDistance(), T_SHIFT) * 2L + 1L) * config.maxLevels();
-                            double estimatedVoxelTiles = estimatedTileColumns * avgVoxelTilesPerColumn;
-                            long estimatedVRAM = roundL(estimatedVoxelTiles * avgVRAMPerVoxelTile);
+                            int effectiveCutoff = effectiveCutoff(config);
+                            int effectiveLevels = effectiveMaxLevels(config, effectiveCutoff);
+                            long estimatedVRAM = FP2Config.estimateVramBytes(effectiveCutoff, effectiveLevels);
 
                             return new LabelContents(
                                     "labelApproximateVRAM",
@@ -113,32 +105,65 @@ public class ConfigGuiRenderDistanceContainer extends VerticallyStackedContainer
                                     fp2().i18n().formatByteCount(estimatedVRAM));
                         },
                         (config, langKey) -> {
+                            long totalVram = fp2().hasClient() ? fp2().client().detectedVramBytes() : -1L;
+                            int effectiveCutoff = effectiveCutoff(config);
+                            int effectiveLevels = effectiveMaxLevels(config, effectiveCutoff);
+                            boolean active = config.limitMaxLevelsByVram() && totalVram > 0L && effectiveLevels < config.maxLevels();
+
+                            return new LabelContents(
+                                    "labelVramCapActive",
+                                    active,
+                                    effectiveLevels,
+                                    fp2().i18n().formatByteCount(FP2Config.fp2VramBudgetBytes(totalVram)),
+                                    fp2().i18n().formatByteCount(totalVram));
+                        },
+                        (config, langKey) -> {
                             double factor = 1.5d;
 
+                            int effectiveCutoff = effectiveCutoff(config);
                             int renderDistanceVanilla = fp2().client().vanillaRenderDistanceChunks();
                             int renderDistanceBlocks = renderDistanceVanilla << 4;
                             int recommendedCutoff = roundUp(floorI(renderDistanceBlocks * factor), T_VOXELS);
 
                             return new LabelContents(
                                     "labelCutoffDistanceLessThanVanilla",
-                                    config.cutoffDistance() < recommendedCutoff,
+                                    !config.autoCutoffDistance() && effectiveCutoff < recommendedCutoff,
                                     factor, renderDistanceVanilla, renderDistanceBlocks, recommendedCutoff);
                         },
                         (config, langKey) -> {
                             final int maxCutoff = 400;
+                            int effectiveCutoff = effectiveCutoff(config);
 
                             return new LabelContents(
                                     "labelCutoffDistanceTooHigh",
-                                    config.cutoffDistance() >= maxCutoff);
+                                    effectiveCutoff >= maxCutoff);
                         },
                         (config, langKey) -> {
                             final int minCutoff = 64;
+                            int effectiveCutoff = effectiveCutoff(config);
 
                             return new LabelContents(
                                     "labelCutoffDistanceTooSmall",
-                                    config.cutoffDistance() < minCutoff,
+                                    effectiveCutoff < minCutoff,
                                     minCutoff);
                         }));
+    }
+
+    private static int effectiveCutoff(FP2Config config) {
+        if (config.autoCutoffDistance() && fp2().hasClient()) {
+            return FP2Config.recommendedCutoffDistance(fp2().client().vanillaRenderDistanceChunks());
+        }
+        return config.cutoffDistance();
+    }
+
+    private static int effectiveMaxLevels(FP2Config config, int effectiveCutoff) {
+        if (config.limitMaxLevelsByVram() && fp2().hasClient()) {
+            long detectedVram = fp2().client().detectedVramBytes();
+            if (detectedVram > 0L) {
+                return min(config.maxLevels(), FP2Config.maxLevelsForVram(effectiveCutoff, detectedVram));
+            }
+        }
+        return config.maxLevels();
     }
 
     public ConfigGuiRenderDistanceContainer(@NonNull GuiContext context, @NonNull ConfigGuiObjectAccess<FP2Config> access, @NonNull List<GuiElement> elements) {

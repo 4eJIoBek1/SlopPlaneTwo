@@ -52,9 +52,12 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -75,6 +78,7 @@ public abstract class FP2Client {
     private OpenGL gl;
     private GlobalRenderer globalRenderer;
     private RenderManager renderManager;
+    private long detectedVramBytes = -1L;
 
     /**
      * Initializes this instance.
@@ -145,12 +149,83 @@ public abstract class FP2Client {
             }
 
             this.gl = gl;
+            this.detectedVramBytes = queryTotalVramBytes(gl);
+            if (this.detectedVramBytes > 0L) {
+                this.fp2().log().info("Detected GPU VRAM: %s (FP2 budget: %s)",
+                        this.fp2().i18n().formatByteCount(this.detectedVramBytes),
+                        this.fp2().i18n().formatByteCount(FP2Config.fp2VramBudgetBytes(this.detectedVramBytes)));
+            } else {
+                this.fp2().log().info("GPU VRAM detection unsupported by OpenGL driver; automatic LoD level VRAM cap will remain inactive.");
+            }
             this.globalRenderer = new GlobalRenderer(this.fp2(), gl);
             this.renderManager = this.createRenderManager();
         }); //TODO: without joining this, the initial render state *could* end up being uninitialized by the time we try to access it
 
         //register self to listen for events
         this.fp2().eventBus().register(this);
+    }
+
+    private static long queryTotalVramBytes(@NonNull OpenGL gl) {
+        try {
+            Set<String> exts = new HashSet<>();
+            int numExt = gl.glGetInteger(GL_NUM_EXTENSIONS);
+            if (gl.glGetError() == GL_NO_ERROR && numExt > 0) {
+                for (int i = 0; i < numExt; i++) {
+                    String name = gl.glGetString(GL_EXTENSIONS, i);
+                    if (name != null && !name.isEmpty()) {
+                        exts.add(name);
+                    }
+                }
+            }
+            if (exts.isEmpty()) {
+                String raw = gl.glGetString(GL_EXTENSIONS);
+                while (gl.glGetError() != GL_NO_ERROR) {
+                    //drain any GL error from GL_EXTENSIONS on core profiles
+                }
+                if (raw != null && !raw.isEmpty()) {
+                    exts.addAll(Arrays.asList(raw.trim().split("\\s+")));
+                }
+            }
+
+            if (exts.contains("GL_NVX_gpu_memory_info")) {
+                int dedicatedKb = gl.glGetInteger(0x9047); //GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX
+                int err = gl.glGetError();
+                if (err == GL_NO_ERROR && dedicatedKb > 0) {
+                    return (long) dedicatedKb * 1024L;
+                }
+                int totalKb = gl.glGetInteger(0x9048); //GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
+                err = gl.glGetError();
+                if (err == GL_NO_ERROR && totalKb > 0) {
+                    return (long) totalKb * 1024L;
+                }
+            }
+
+            if (exts.contains("GL_ATI_meminfo")) {
+                int[] mem = new int[4];
+                gl.glGetInteger(0x87FB, mem); //GL_VBO_FREE_MEMORY_ATI
+                if (gl.glGetError() == GL_NO_ERROR && mem[0] > 0) {
+                    return (long) mem[0] * 1024L;
+                }
+            }
+        } catch (Throwable ignored) {
+            while (gl.glGetError() != GL_NO_ERROR) {
+                //drain any errors
+            }
+        }
+        return -1L;
+    }
+
+    /**
+     * Applies client-side automatic cutoff distance matching and VRAM-based LoD level capping to the given configuration.
+     */
+    public FP2Config effectiveClientConfig(@NonNull FP2Config config) {
+        int cutoff = config.autoCutoffDistance()
+                ? FP2Config.recommendedCutoffDistance(this.vanillaRenderDistanceChunks())
+                : config.cutoffDistance();
+        int levels = (config.limitMaxLevelsByVram() && this.detectedVramBytes > 0L)
+                ? Math.min(config.maxLevels(), FP2Config.maxLevelsForVram(cutoff, this.detectedVramBytes))
+                : config.maxLevels();
+        return config.withCutoffDistance(cutoff).withMaxLevels(levels);
     }
 
     protected abstract RenderManager createRenderManager();
@@ -211,7 +286,15 @@ public abstract class FP2Client {
 
     @FEventHandler
     protected void onConfigChanged(FChangedEvent<FP2Config> event) {
-        //send updated config to server
-        this.currentPlayer().ifPresent(player -> player.send(CPacketClientConfig.create(event.next())));
+        FP2Config next = event.next();
+        if (next.autoCutoffDistance()) {
+            int target = FP2Config.recommendedCutoffDistance(this.vanillaRenderDistanceChunks());
+            if (next.cutoffDistance() != target) {
+                this.fp2().globalConfig(next.withCutoffDistance(target));
+                return;
+            }
+        }
+        //send updated config (with effective auto-cutoff & VRAM cap) to server
+        this.currentPlayer().ifPresent(player -> player.send(CPacketClientConfig.create(this.effectiveClientConfig(next))));
     }
 }

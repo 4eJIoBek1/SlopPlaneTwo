@@ -724,13 +724,22 @@ public final class CQRTemplateVoxelGrid1_12 {
             int layers = state.getPropertyKeys().contains(BlockSnow.LAYERS) ? state.getValue(BlockSnow.LAYERS) : 1;
             return layers >= 5 ? Blocks.SNOW.getDefaultState() : null;
         }
+        if (block == Blocks.COBBLESTONE_WALL) {
+            boolean mossy = state.getPropertyKeys().contains(BlockWall.VARIANT)
+                    && state.getValue(BlockWall.VARIANT) == BlockWall.EnumType.MOSSY;
+            return (mossy ? Blocks.MOSSY_COBBLESTONE : Blocks.COBBLESTONE).getDefaultState();
+        }
+        if (block instanceof BlockWall) {
+            return state.getPropertyKeys().contains(BlockWall.UP)
+                    ? state.withProperty(BlockWall.UP, Boolean.TRUE)
+                    : state;
+        }
         if (state.isOpaqueCube()
                 || block == Blocks.GRASS_PATH
                 || block == Blocks.FARMLAND
                 || block instanceof BlockLeaves
                 || block instanceof BlockStairs
                 || block instanceof BlockSlab
-                || block instanceof BlockWall
                 || block instanceof BlockGlass
                 || block instanceof BlockStainedGlass
                 || block instanceof BlockIce) {

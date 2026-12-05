@@ -37,9 +37,13 @@ import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 
+import static java.lang.Math.*;
 import static java.nio.file.StandardCopyOption.*;
 import static java.nio.file.StandardOpenOption.*;
 import static net.daporkchop.fp2.core.debug.FP2Debug.*;
+import static net.daporkchop.fp2.core.engine.EngineConstants.*;
+import static net.daporkchop.fp2.core.util.math.MathUtil.*;
+import static net.daporkchop.lib.common.math.PMath.*;
 
 /**
  * @author DaPorkchop_
@@ -135,7 +139,9 @@ public final class FP2Config implements Cloneable<FP2Config> {
 
         return new FP2Config(
                 Math.min(serverConfig.maxLevels, clientConfig.maxLevels),
+                clientConfig.limitMaxLevelsByVram,
                 Math.min(serverConfig.cutoffDistance, clientConfig.cutoffDistance),
+                clientConfig.autoCutoffDistance,
                 Math.min(serverConfig.netherMaxLevels, clientConfig.netherMaxLevels),
                 serverConfig.performance,
                 serverConfig.compatibility,
@@ -148,11 +154,17 @@ public final class FP2Config implements Cloneable<FP2Config> {
     @Config.GuiShowServerValue
     private final int maxLevels;
 
+    @Config.GuiCategory(CATEGORY_RENDER_DISTANCE)
+    private final boolean limitMaxLevelsByVram;
+
     @Config.Range(min = @Config.Constant(0), max = @Config.Constant(Integer.MAX_VALUE))
     @Config.GuiRange(min = @Config.Constant(field = "net.daporkchop.fp2.core.engine.EngineConstants#T_VOXELS"), max = @Config.Constant(1024), snapTo = @Config.Constant(field = "net.daporkchop.fp2.core.engine.EngineConstants#T_VOXELS"))
     @Config.GuiCategory(CATEGORY_RENDER_DISTANCE)
     @Config.GuiShowServerValue
     private final int cutoffDistance;
+
+    @Config.GuiCategory(CATEGORY_RENDER_DISTANCE)
+    private final boolean autoCutoffDistance;
 
     /**
      * The maximum number of detail levels to use in dimensions which don't have a rough generator.
@@ -175,13 +187,70 @@ public final class FP2Config implements Cloneable<FP2Config> {
 
     private FP2Config() {
         this.maxLevels = 3;
+        this.limitMaxLevelsByVram = true;
         this.cutoffDistance = 256;
+        this.autoCutoffDistance = true;
         this.netherMaxLevels = 3;
 
         this.performance = new Performance();
         this.compatibility = new Compatibility();
         this.quality = new Quality();
         this.debug = new Debug();
+    }
+
+    /**
+     * Computes the recommended cutoff distance (in blocks, snapped to {@link #T_VOXELS}) for a given vanilla render distance in chunks.
+     */
+    public static int recommendedCutoffDistance(int vanillaRenderDistanceChunks) {
+        int renderDistanceBlocks = max(0, vanillaRenderDistanceChunks) << 4;
+        int recommended = roundUp(floorI(renderDistanceBlocks * 1.5d), T_VOXELS);
+        return max(64, min(1024, recommended));
+    }
+
+    /**
+     * Estimates FP2 GPU VRAM usage (in bytes) for the given cutoff distance and detail level count.
+     */
+    public static long estimateVramBytes(int cutoffDistance, int maxLevels) {
+        //approximation: tested in a vanilla world, 1024 cutoff with 1 level used 689MiB across 65247 loaded tiles
+        int testCaseCutoff = 1024;
+        int testCaseLoadedTiles = 65247;
+        long testCaseVRAM = 689L * 1024L * 1024L;
+
+        double avgVoxelTilesPerColumn = testCaseLoadedTiles / (double) sq(asrRound(testCaseCutoff, T_SHIFT) * 2L + 1L);
+        double avgVRAMPerVoxelTile = testCaseVRAM / (double) testCaseLoadedTiles;
+
+        long estimatedTileColumns = sq(asrRound(cutoffDistance, T_SHIFT) * 2L + 1L) * (long) maxLevels;
+        double estimatedVoxelTiles = estimatedTileColumns * avgVoxelTilesPerColumn;
+        return roundL(estimatedVoxelTiles * avgVRAMPerVoxelTile);
+    }
+
+    /**
+     * Computes the safe VRAM budget allocated to FP2 out of the GPU's total VRAM, reserving headroom for vanilla/OptiFine/shaders/OS.
+     */
+    public static long fp2VramBudgetBytes(long totalVramBytes) {
+        if (totalVramBytes <= 0L) {
+            return Long.MAX_VALUE;
+        }
+        return min(totalVramBytes / 2L, max(256L * 1024L * 1024L, totalVramBytes - 1536L * 1024L * 1024L));
+    }
+
+    /**
+     * Computes the highest number of LoD levels ({@code 1..MAX_LODS}) whose estimated VRAM stays within the FP2 VRAM budget.
+     */
+    public static int maxLevelsForVram(int cutoffDistance, long totalVramBytes) {
+        if (totalVramBytes <= 0L) {
+            return MAX_LODS;
+        }
+        long budget = fp2VramBudgetBytes(totalVramBytes);
+        int maxAllowed = 1;
+        for (int levels = 1; levels <= MAX_LODS; levels++) {
+            if (estimateVramBytes(cutoffDistance, levels) <= budget) {
+                maxAllowed = levels;
+            } else {
+                break;
+            }
+        }
+        return maxAllowed;
     }
 
     /**
@@ -205,7 +274,9 @@ public final class FP2Config implements Cloneable<FP2Config> {
     public FP2Config clone() {
         return new FP2Config(
                 this.maxLevels,
+                this.limitMaxLevelsByVram,
                 this.cutoffDistance,
+                this.autoCutoffDistance,
                 this.netherMaxLevels,
                 this.performance.clone(),
                 this.compatibility.clone(),

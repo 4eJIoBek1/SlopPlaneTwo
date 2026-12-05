@@ -1140,12 +1140,12 @@ public final class CQRRoughStructures1_12 {
 
                     if (isTowerChunk) {
                         if (wy <= topY && lx >= 4 && lx <= 11) {
-                            //Tower shaft
-                            boolean isObs = (lz >= 6 && lz <= 9 && wy <= topY - 8)
-                                    || (lx >= 6 && lx <= 9 && lz >= 2 && lz <= 13 && wy < topY - 7);
+                            //Tower shaft: keep obsidian core at L0 only (at L1+ coarse sampling exposes internal core layers)
+                            boolean isObs = (level == 0) && ((lz >= 6 && lz <= 9 && wy <= topY - 8)
+                                    || (lx >= 6 && lx <= 9 && lz >= 2 && lz <= 13 && wy < topY - 7));
                             state = isObs ? core : andesite;
                         } else if (wy <= wallTopY && lz >= 4 && lz <= 11) {
-                            boolean isObs = lz >= 6 && lz <= 9 && wy < wallTopY;
+                            boolean isObs = (level == 0) && lz >= 6 && lz <= 9 && wy < wallTopY;
                             state = isObs ? core : brick;
                         }
 
@@ -1170,7 +1170,7 @@ public final class CQRRoughStructures1_12 {
                         }
                     } else {
                         if (wy <= wallTopY && lz >= 4 && lz <= 11) {
-                            boolean isObs = lz >= 6 && lz <= 9 && wy < wallTopY;
+                            boolean isObs = (level == 0) && lz >= 6 && lz <= 9 && wy < wallTopY;
                             state = isObs ? core : brick;
                         }
                         int ry = wy - railBaseY;

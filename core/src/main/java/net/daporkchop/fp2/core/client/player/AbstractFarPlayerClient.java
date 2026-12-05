@@ -214,7 +214,7 @@ public abstract class AbstractFarPlayerClient<F extends FP2Core> implements IFar
         //the initial config packet must be sent exactly once, but both the client thread (via ready()) and the network thread (via handle(SPacketHandshake))
         //  may attempt to send it at the same time: use a CAS on the flag rather than the monitor, which ready() deliberately doesn't acquire.
         if (this.handshakeReceived && this.clientReady && this.initialConfigSent.compareAndSet(false, true)) {
-            this.send(CPacketClientConfig.create(this.fp2().globalConfig()));
+            this.send(CPacketClientConfig.create(this.fp2().client().effectiveClientConfig(this.fp2().globalConfig())));
         }
     }
 

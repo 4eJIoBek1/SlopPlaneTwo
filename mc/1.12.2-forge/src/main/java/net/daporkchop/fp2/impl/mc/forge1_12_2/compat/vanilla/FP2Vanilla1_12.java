@@ -469,6 +469,14 @@ public class FP2Vanilla1_12 {
             return Optional.of(out);
         }
 
+        //Fallback to particle texture for multipart/custom-connection models (e.g. fences/walls with no connected faces)
+        TextureAtlasSprite particle = model.getParticleTexture();
+        TextureAtlasSprite missing = Minecraft.getMinecraft().getTextureMapBlocks().getMissingSprite();
+        if (particle != null && particle != missing) {
+            return Optional.of(Collections.singletonList(
+                    new TextureUVs.PackedBakedQuad(particle.getMinU(), particle.getMinV(), particle.getMaxU(), particle.getMaxV(), 1.0f)));
+        }
+
         return Optional.empty();
     }
 }
