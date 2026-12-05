@@ -29,6 +29,7 @@ import net.daporkchop.fp2.core.engine.TilePos;
 import net.daporkchop.fp2.core.engine.server.gen.rough.AbstractDualContouringRoughVoxelGenerator;
 import net.daporkchop.fp2.core.server.world.level.IFarLevelServer;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.world.biome.ATBiome1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRWorldSnapshot1_12;
 import net.daporkchop.lib.common.reference.ReferenceStrength;
 import net.daporkchop.lib.common.reference.cache.Cached;
 import net.minecraft.block.state.IBlockState;
@@ -58,12 +59,15 @@ import static net.daporkchop.fp2.core.engine.EngineConstants.*;
  * @author DaPorkchop_
  */
 public class VanillaRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGenerator<VanillaRoughContext1_12> {
+    protected final CQRWorldSnapshot1_12 cqrSnapshot;
     protected final Cached<VanillaRoughContext1_12> ctx;
 
     public VanillaRoughGenerator1_12(@NonNull IFarLevelServer world, @NonNull IFarTileProvider provider) {
         super(world, provider);
 
-        this.ctx = Cached.threadLocal(() -> new VanillaRoughContext1_12(this.registry(), (WorldServer) world.implLevel(), CACHE_SIZE), ReferenceStrength.WEAK);
+        WorldServer worldServer = (WorldServer) world.implLevel();
+        this.cqrSnapshot = CQRWorldSnapshot1_12.tryCreate(this.registry(), worldServer);
+        this.ctx = Cached.threadLocal(() -> new VanillaRoughContext1_12(this.registry(), worldServer, CACHE_SIZE, this.cqrSnapshot), ReferenceStrength.WEAK);
     }
 
     @Override
@@ -233,7 +237,7 @@ public class VanillaRoughGenerator1_12 extends AbstractDualContouringRoughVoxelG
 
     @Override
     protected void populateVoxelBlockData(int blockX, int blockY, int blockZ, int level, double nx, double ny, double nz, TileData data, VanillaRoughContext1_12 ctx) {
-        int blockLight = ctx.isSeaLanternNear(blockX, blockY, blockZ) ? 15 : 0;
+        int blockLight = ctx.getBlockLightNear(blockX, blockY, blockZ);
         blockY++;
 
         int seaLevel = this.seaLevel() >> level << level; //truncate lower bits in order to scale the sea level to the current zoom level

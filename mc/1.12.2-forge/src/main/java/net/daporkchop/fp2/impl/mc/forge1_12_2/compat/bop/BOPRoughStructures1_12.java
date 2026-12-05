@@ -20,6 +20,7 @@
 package net.daporkchop.fp2.impl.mc.forge1_12_2.compat.bop;
 
 import lombok.NonNull;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRTerrainAccess1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.VanillaRoughStates1_12;
 
 import java.util.ArrayList;
@@ -92,6 +93,7 @@ public final class BOPRoughStructures1_12 {
     private final boolean useTemples;
     private final boolean useMonuments;
     private final boolean useMansions;
+    private final boolean useMineshafts;
 
     private final Random scratchRand = new Random();
 
@@ -116,6 +118,7 @@ public final class BOPRoughStructures1_12 {
         this.useTemples = snapshot.mapFeaturesEnabled && snapshot.useTemples;
         this.useMonuments = snapshot.mapFeaturesEnabled && snapshot.useMonuments;
         this.useMansions = snapshot.mapFeaturesEnabled && snapshot.useMansions;
+        this.useMineshafts = snapshot.mapFeaturesEnabled && snapshot.useMineshafts;
     }
 
     public boolean overlapsY(int minBlockY, int maxBlockY) {
@@ -337,6 +340,110 @@ public final class BOPRoughStructures1_12 {
             }
         }
         return true;
+    }
+
+    /**
+     * Thread-safe check matching CQR's {@code StructureHelper.isStructureInRange} for Biomes O' Plenty Overworld.
+     * <p>
+     * Because {@code ChunkGeneratorOverworldBOP} implements {@code IChunkGenerator} directly (not {@code ChunkGeneratorOverworld}),
+     * CQR's {@code StructureHelper} takes its fallback {@code getNearestStructurePos} branch and compares block deltas
+     * {@code |sx - px| <= radius || |sz - pz| <= radius} against the nearest structure of each type.
+     */
+    public boolean isVanillaStructureInRange(int chunkX, int chunkZ, int radius, int structureMask, @NonNull BOPRoughContext1_12 ctx) {
+        if (radius < 0 || structureMask == 0) {
+            return false;
+        }
+        if ((structureMask & CQRTerrainAccess1_12.STRUCT_VILLAGE) != 0 && this.useVillages
+                && this.isNearestGridStructureOnStrip(KIND_VILLAGE, VILLAGE_SPACING, chunkX, chunkZ, radius, ctx)) {
+            return true;
+        }
+        if ((structureMask & CQRTerrainAccess1_12.STRUCT_TEMPLE) != 0 && this.useTemples
+                && this.isNearestGridStructureOnStrip(KIND_DESERT_PYRAMID, SCATTERED_SPACING, chunkX, chunkZ, radius, ctx)) {
+            return true;
+        }
+        if ((structureMask & CQRTerrainAccess1_12.STRUCT_MONUMENT) != 0 && this.useMonuments
+                && this.isNearestGridStructureOnStrip(KIND_OCEAN_MONUMENT, MONUMENT_SPACING, chunkX, chunkZ, radius, ctx)) {
+            return true;
+        }
+        if ((structureMask & CQRTerrainAccess1_12.STRUCT_MANSION) != 0 && this.useMansions
+                && this.isNearestGridStructureOnStrip(KIND_WOODLAND_MANSION, MANSION_SPACING, chunkX, chunkZ, radius, ctx)) {
+            return true;
+        }
+        if ((structureMask & CQRTerrainAccess1_12.STRUCT_MINESHAFT) != 0 && this.useMineshafts) {
+            //Exact spiral order of MapGenMineshaft.getNearestStructurePos; stops at the FIRST matching mineshaft chunk
+            for (int r = 0; r <= 64; r++) {
+                for (int dx = -r; dx <= r; dx++) {
+                    boolean edgeX = dx == -r || dx == r;
+                    for (int dz = -r; dz <= r; dz++) {
+                        if (!edgeX && dz != -r && dz != r) {
+                            continue;
+                        }
+                        int cx2 = chunkX + dx;
+                        int cz2 = chunkZ + dz;
+                        this.scratchRand.setSeed((long) (cx2 ^ cz2) ^ this.worldSeed);
+                        this.scratchRand.nextInt();
+                        if (this.scratchRand.nextDouble() < 0.004d
+                                && this.scratchRand.nextInt(80) < max(abs(cx2), abs(cz2))) {
+                            return abs((cx2 - chunkX) << 4) <= radius || abs((cz2 - chunkZ) << 4) <= radius;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isNearestGridStructureOnStrip(int gridKind, int spacing, int chunkX, int chunkZ, int radiusBlocks, BOPRoughContext1_12 ctx) {
+        int baseRX = Math.floorDiv(chunkX, spacing);
+        int baseRZ = Math.floorDiv(chunkZ, spacing);
+        for (int ring = 0; ring <= 6; ring++) {
+            for (int dx = -ring; dx <= ring; dx++) {
+                boolean edgeX = dx == -ring || dx == ring;
+                for (int dz = -ring; dz <= ring; dz++) {
+                    if (!edgeX && dz != -ring && dz != ring) {
+                        continue;
+                    }
+                    int rx = baseRX + dx;
+                    int rz = baseRZ + dz;
+                    int cx;
+                    int cz;
+                    if (gridKind == KIND_VILLAGE) {
+                        this.setRegionSeed(rx, rz, VILLAGE_SALT);
+                        cx = rx * VILLAGE_SPACING + this.scratchRand.nextInt(VILLAGE_RANGE);
+                        cz = rz * VILLAGE_SPACING + this.scratchRand.nextInt(VILLAGE_RANGE);
+                    } else if (gridKind == KIND_DESERT_PYRAMID) {
+                        this.setRegionSeed(rx, rz, SCATTERED_SALT);
+                        cx = rx * SCATTERED_SPACING + this.scratchRand.nextInt(SCATTERED_RANGE);
+                        cz = rz * SCATTERED_SPACING + this.scratchRand.nextInt(SCATTERED_RANGE);
+                    } else if (gridKind == KIND_OCEAN_MONUMENT) {
+                        this.setRegionSeed(rx, rz, MONUMENT_SALT);
+                        cx = rx * MONUMENT_SPACING + (this.scratchRand.nextInt(MONUMENT_RANGE) + this.scratchRand.nextInt(MONUMENT_RANGE)) / 2;
+                        cz = rz * MONUMENT_SPACING + (this.scratchRand.nextInt(MONUMENT_RANGE) + this.scratchRand.nextInt(MONUMENT_RANGE)) / 2;
+                    } else {
+                        this.setRegionSeed(rx, rz, MANSION_SALT);
+                        cx = rx * MANSION_SPACING + (this.scratchRand.nextInt(MANSION_RANGE) + this.scratchRand.nextInt(MANSION_RANGE)) / 2;
+                        cz = rz * MANSION_SPACING + (this.scratchRand.nextInt(MANSION_RANGE) + this.scratchRand.nextInt(MANSION_RANGE)) / 2;
+                    }
+                    int ax = (cx << 4) + 8;
+                    int az = (cz << 4) + 8;
+                    boolean viable;
+                    if (gridKind == KIND_VILLAGE) {
+                        viable = this.snapshot.isVillageBiome(ctx.sampleGenBiome(ax, az));
+                    } else if (gridKind == KIND_DESERT_PYRAMID) {
+                        viable = this.snapshot.scatteredKind(ctx.sampleExactBiome(ax, az)) != SCATTERED_NONE;
+                    } else if (gridKind == KIND_OCEAN_MONUMENT) {
+                        viable = this.areGenBiomesViable(ctx, ax, az, 16, true, false, false)
+                                && this.areGenBiomesViable(ctx, ax, az, 29, false, true, false);
+                    } else {
+                        viable = this.areGenBiomesViable(ctx, ax, az, 32, false, false, true);
+                    }
+                    if (viable) {
+                        return abs((cx - chunkX) << 4) <= radiusBlocks || abs((cz - chunkZ) << 4) <= radiusBlocks;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     // ==================== STRUCTURE BUILDERS ====================

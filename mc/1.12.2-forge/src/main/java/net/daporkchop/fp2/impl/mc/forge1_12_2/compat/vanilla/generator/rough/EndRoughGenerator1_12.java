@@ -29,6 +29,7 @@ import net.daporkchop.fp2.core.engine.TileData;
 import net.daporkchop.fp2.core.engine.TilePos;
 import net.daporkchop.fp2.core.engine.server.gen.rough.AbstractDualContouringRoughVoxelGenerator;
 import net.daporkchop.fp2.core.server.world.level.IFarLevelServer;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRWorldSnapshot1_12;
 import net.daporkchop.lib.common.reference.ReferenceStrength;
 import net.daporkchop.lib.common.reference.cache.Cached;
 import net.minecraft.init.Blocks;
@@ -51,12 +52,15 @@ import static net.daporkchop.fp2.core.engine.EngineConstants.*;
  * @author DaPorkchop_
  */
 public class EndRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGenerator<EndRoughContext1_12> {
+    protected final CQRWorldSnapshot1_12 cqrSnapshot;
     protected final Cached<EndRoughContext1_12> ctx;
 
     public EndRoughGenerator1_12(@NonNull IFarLevelServer world, @NonNull IFarTileProvider provider) {
         super(world, provider);
 
-        this.ctx = Cached.threadLocal(() -> new EndRoughContext1_12(this.registry(), (WorldServer) world.implLevel(), CACHE_SIZE), ReferenceStrength.WEAK);
+        WorldServer worldServer = (WorldServer) world.implLevel();
+        this.cqrSnapshot = CQRWorldSnapshot1_12.tryCreate(this.registry(), worldServer);
+        this.ctx = Cached.threadLocal(() -> new EndRoughContext1_12(this.registry(), worldServer, CACHE_SIZE, this.cqrSnapshot), ReferenceStrength.WEAK);
     }
 
     @Override
@@ -105,14 +109,18 @@ public class EndRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
 
     @Override
     protected int getFaceState(int blockX, int blockY, int blockZ, int level, double nx, double ny, double nz, double density0, double density1, int edge, int layer, EndRoughContext1_12 ctx) {
-        //everything solid in the End is end stone (buildSurfaces is a no-op for our output)
+        int override = ctx.getStateOverride(blockX, blockY, blockZ, density0, density1, edge);
+        if (override != 0) {
+            return override;
+        }
+        //everything else solid in the End is end stone (buildSurfaces is a no-op for our output)
         return this.registry().state2id(Blocks.END_STONE.getDefaultState());
     }
 
     @Override
     protected void populateVoxelBlockData(int blockX, int blockY, int blockZ, int level, double nx, double ny, double nz, TileData data, EndRoughContext1_12 ctx) {
         //the End has no meaningful sky light falloff for rough purposes, use full brightness
-        data.light = BlockLevelConstants.packLight(15, 0);
+        data.light = BlockLevelConstants.packLight(15, ctx.getBlockLightNear(blockX, blockY, blockZ));
         data.biome = ctx.getBiome(blockX, blockZ);
     }
 }

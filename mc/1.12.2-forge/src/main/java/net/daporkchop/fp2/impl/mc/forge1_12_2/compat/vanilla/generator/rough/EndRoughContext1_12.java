@@ -20,16 +20,25 @@
 package net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough;
 
 import lombok.NonNull;
+import net.daporkchop.fp2.api.world.level.BlockLevelConstants;
+import net.daporkchop.fp2.api.world.registry.FExtendedStateRegistryData;
 import net.daporkchop.fp2.api.world.registry.FGameRegistry;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRRoughStructures1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRTerrainAccess1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRWorldSnapshot1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.FastRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.BiomeHelper;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.IBiomeProvider;
+import net.minecraft.init.Biomes;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.biome.Biome;
 import net.minecraft.world.gen.NoiseGeneratorOctaves;
 import net.minecraft.world.gen.NoiseGeneratorSimplex;
 
+import java.util.Arrays;
 import java.util.Random;
 
+import static java.lang.Math.max;
 import static net.daporkchop.lib.common.math.PMath.floorI;
 
 /**
@@ -44,7 +53,7 @@ import static net.daporkchop.lib.common.math.PMath.floorI;
  *
  * @author DaPorkchop_
  */
-public class EndRoughContext1_12 {
+public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
     //vanilla End density grid: 8 blocks horizontal, 4 blocks vertical
     public static final int EH_SHIFT = 3;
     public static final int EH_SIZE = 1 << EH_SHIFT;
@@ -64,6 +73,12 @@ public class EndRoughContext1_12 {
     public final int[] biomes; //fp2 biome ids
 
     protected final FGameRegistry registry;
+    protected final FExtendedStateRegistryData extStateData;
+    protected final CQRRoughStructures1_12 cqrStructures;
+    protected final int skyBiomeId;
+    protected final int[] stateOverride;
+    protected boolean hasStateOverrides;
+    protected boolean hasEmissive;
 
     protected final IBiomeProvider biomeProvider;
 
@@ -88,14 +103,23 @@ public class EndRoughContext1_12 {
 
     //current initialization position (block space)
     protected int baseX;
+    protected int baseY;
     protected int baseZ;
     protected int level = -1;
 
     public EndRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size) {
+        this(registry, world, size, null);
+    }
+
+    public EndRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size, CQRWorldSnapshot1_12 cqrSnapshot) {
         this.size = size;
         this.biomes = new int[this.size * this.size];
 
         this.registry = registry;
+        this.extStateData = registry.extendedStateRegistryData();
+        this.cqrStructures = cqrSnapshot != null ? new CQRRoughStructures1_12(cqrSnapshot, 2) : null;
+        this.skyBiomeId = Biome.getIdForBiome(Biomes.SKY);
+        this.stateOverride = cqrSnapshot != null ? new int[this.size * this.size * this.size] : null;
 
         this.biomeProvider = BiomeHelper.from(world.getBiomeProvider());
 
@@ -147,6 +171,79 @@ public class EndRoughContext1_12 {
                 this.islandHeights[dx * this.size + dz] = getIslandHeightValue(chunkX, chunkZ, gridX, gridZ, this.islandNoise);
             }
         }
+
+        if (this.cqrStructures != null) {
+            int spanBlocks = (this.size - 1) << level;
+            this.cqrStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
+        }
+    }
+
+    @Override
+    public int sampleExactBiome(int wx, int wz) {
+        return this.skyBiomeId;
+    }
+
+    @Override
+    public double sampleExactSurfaceY(int wx, int wz) {
+        return 64.0d;
+    }
+
+    @Override
+    public boolean isVanillaStructureInRange(int chunkX, int chunkZ, int radiusChunks, int structureMask) {
+        return false;
+    }
+
+    public int getStateOverride(int blockX, int blockY, int blockZ, double density0, double density1, int faceEdge) {
+        if (!this.hasStateOverrides || this.stateOverride == null) {
+            return 0;
+        }
+        int ux = (blockX - this.baseX) >> this.level;
+        int uy = (blockY - this.baseY) >> this.level;
+        int uz = (blockZ - this.baseZ) >> this.level;
+        boolean c1Solid = density1 > density0;
+
+        int sx;
+        int sy;
+        int sz;
+        if (faceEdge == 0) {
+            sx = ux + (c1Solid ? 1 : 0);
+            sy = uy + 1;
+            sz = uz + 1;
+        } else if (faceEdge == 1) {
+            sx = ux + 1;
+            sy = uy + (c1Solid ? 1 : 0);
+            sz = uz + 1;
+        } else {
+            sx = ux + 1;
+            sy = uy + 1;
+            sz = uz + (c1Solid ? 1 : 0);
+        }
+        if (sx < 0 || sx >= this.size || sy < 0 || sy >= this.size || sz < 0 || sz >= this.size) {
+            return 0;
+        }
+        return this.stateOverride[(sx * this.size + sy) * this.size + sz];
+    }
+
+    public int getBlockLightNear(int blockX, int blockY, int blockZ) {
+        if (!this.hasEmissive || this.stateOverride == null) {
+            return 0;
+        }
+        int ux = (blockX - this.baseX) >> this.level;
+        int uy = (blockY - this.baseY) >> this.level;
+        int uz = (blockZ - this.baseZ) >> this.level;
+        if (ux < 0 || ux + 1 >= this.size || uy < 0 || uy + 1 >= this.size || uz < 0 || uz + 1 >= this.size) {
+            return 0;
+        }
+        int s = this.size;
+        int l = max(
+                this.stateEmission(this.stateOverride[((ux + 1) * s + (uy + 1)) * s + (uz + 1)]),
+                this.stateEmission(this.stateOverride[(ux * s + (uy + 1)) * s + (uz + 1)]));
+        l = max(l, this.stateEmission(this.stateOverride[((ux + 1) * s + uy) * s + (uz + 1)]));
+        return max(l, this.stateEmission(this.stateOverride[((ux + 1) * s + (uy + 1)) * s + uz]));
+    }
+
+    private int stateEmission(int fp2StateId) {
+        return fp2StateId > 0 ? BlockLevelConstants.unpackLightEmission(this.extStateData.packedLightAttrs(fp2StateId)) : 0;
     }
 
     protected int biomeIndex(int x, int z) {
@@ -207,6 +304,10 @@ public class EndRoughContext1_12 {
      * @param baseY the base Y coordinate (in blocks, already includes cache padding)
      */
     public void get3d(@NonNull double[] out, int baseY) {
+        this.baseY = baseY;
+        this.hasStateOverrides = false;
+        this.hasEmissive = false;
+
         int level = this.level;
         int step = 1 << level;
         int size = this.size;
@@ -349,6 +450,14 @@ public class EndRoughContext1_12 {
                     out[i] = density;
                 }
             }
+        }
+
+        if (this.cqrStructures != null && this.stateOverride != null
+                && this.cqrStructures.overlapsY(minBlockY, minBlockY + spanBlocks)) {
+            Arrays.fill(this.stateOverride, 0);
+            this.hasStateOverrides = true;
+            this.hasEmissive = this.cqrStructures.hasEmissive();
+            this.cqrStructures.applyStructures(out, this.stateOverride, null, null, minBlockX, minBlockY, minBlockZ, level, size);
         }
     }
 

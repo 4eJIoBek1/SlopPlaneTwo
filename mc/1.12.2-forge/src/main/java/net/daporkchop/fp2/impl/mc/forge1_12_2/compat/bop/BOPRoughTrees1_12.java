@@ -189,7 +189,7 @@ public final class BOPRoughTrees1_12 {
                     continue;
                 }
 
-                if (structures.excludesTrees(tx, tz)) {
+                if (ctx.excludesTrees(tx, tz)) {
                     continue;
                 }
 

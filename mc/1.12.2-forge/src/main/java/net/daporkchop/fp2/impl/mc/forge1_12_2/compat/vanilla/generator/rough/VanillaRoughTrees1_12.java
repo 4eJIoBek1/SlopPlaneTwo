@@ -245,7 +245,7 @@ public final class VanillaRoughTrees1_12 {
                     continue;
                 }
 
-                if (structures.excludesTrees(tx, tz)) {
+                if (ctx.excludesTrees(tx, tz)) {
                     continue;
                 }
 

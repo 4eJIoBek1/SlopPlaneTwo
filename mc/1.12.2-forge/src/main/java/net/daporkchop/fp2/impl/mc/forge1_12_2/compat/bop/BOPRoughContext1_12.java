@@ -20,7 +20,11 @@
 package net.daporkchop.fp2.impl.mc.forge1_12_2.compat.bop;
 
 import lombok.NonNull;
+import net.daporkchop.fp2.api.world.level.BlockLevelConstants;
+import net.daporkchop.fp2.api.world.registry.FExtendedStateRegistryData;
 import net.daporkchop.fp2.api.world.registry.FGameRegistry;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRRoughStructures1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRTerrainAccess1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.FastRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.VanillaMesaSurface1_12;
 import net.minecraft.init.Biomes;
@@ -46,7 +50,7 @@ import static net.daporkchop.lib.common.util.PValidation.*;
  * <p>
  * Not thread-safe; one instance is allocated per worker thread.
  */
-public final class BOPRoughContext1_12 {
+public final class BOPRoughContext1_12 implements CQRTerrainAccess1_12 {
     private static final int COLUMN_NODES = 33;
     static final int HEIGHT_FIELD_LEVEL = 4;
 
@@ -65,10 +69,12 @@ public final class BOPRoughContext1_12 {
     public final int[] vanillaBiomes; //raw vanilla/BOP biome IDs, X-major [dx * size + dz]
 
     private final FGameRegistry registry;
+    private final FExtendedStateRegistryData extStateData;
     private final BOPWorldSnapshot1_12 snapshot;
     private final int fallbackFp2BiomeId;
 
     private final BOPRoughStructures1_12 structures;
+    private final CQRRoughStructures1_12 cqrStructures;
     private final BOPRoughTrees1_12 trees;
 
     //per-thread GenLayer instances (IntCache is also thread-local via MixinIntCache1_12)
@@ -143,10 +149,13 @@ public final class BOPRoughContext1_12 {
         this.canopyStates = new int[this.size * this.size];
 
         this.registry = registry;
+        this.extStateData = registry.extendedStateRegistryData();
         this.snapshot = snapshot;
         this.fallbackFp2BiomeId = registry.biome2id(Biomes.PLAINS);
 
         this.structures = new BOPRoughStructures1_12(snapshot);
+        this.cqrStructures = snapshot.cqrSnapshot != null
+                ? new CQRRoughStructures1_12(snapshot.cqrSnapshot, BOPRoughTrees1_12.GIANT_MAX_RADIUS + 2) : null;
         this.trees = new BOPRoughTrees1_12(snapshot.seed, snapshot.seaLevel, snapshot.treeProfiles);
 
         GenLayer[] layers = snapshot.createThreadLocalGenLayers();
@@ -288,6 +297,9 @@ public final class BOPRoughContext1_12 {
 
         //Prepare structures & trees/canopy for this tile column
         this.structures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
+        if (this.cqrStructures != null) {
+            this.cqrStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
+        }
 
         this.hasCanopy = false;
         if (level <= 2) {
@@ -299,7 +311,7 @@ public final class BOPRoughContext1_12 {
                     int wz = baseZ + (dz << level);
                     int colIdx = dx * this.size + dz;
                     double surf = this.columnHeights[colIdx];
-                    if (surf > -500.0d && !this.structures.excludesTrees(wx, wz)) {
+                    if (surf > -500.0d && !this.excludesTrees(wx, wz)) {
                         int rawBiome = this.vanillaBiomes[colIdx];
                         double ch = this.trees.canopyHeight(rawBiome, wx, wz, surf);
                         this.canopyHeights[colIdx] = ch;
@@ -346,6 +358,19 @@ public final class BOPRoughContext1_12 {
     }
 
     // ==================== BIOME & EXACT SURFACE QUERIES FOR TREES & STRUCTURES ====================
+
+    /**
+     * Returns {@code true} if {@code (wx, wz)} lies inside any active BOP/vanilla or CQR structure's tree-exclusion zone.
+     */
+    public boolean excludesTrees(int wx, int wz) {
+        return this.structures.excludesTrees(wx, wz)
+                || (this.cqrStructures != null && this.cqrStructures.excludesTrees(wx, wz));
+    }
+
+    @Override
+    public boolean isVanillaStructureInRange(int chunkX, int chunkZ, int radiusChunks, int structureMask) {
+        return this.structures.isVanillaStructureInRange(chunkX, chunkZ, radiusChunks, structureMask, this);
+    }
 
     /**
      * Samples the 1:4 generation-layer vanilla/BOP biome ID at world position {@code (wx, wz)}.
@@ -590,22 +615,26 @@ public final class BOPRoughContext1_12 {
         return this.stateOverride[(sx * this.size + sy) * this.size + sz];
     }
 
-    public boolean isSeaLanternNear(int blockX, int blockY, int blockZ) {
+    public int getBlockLightNear(int blockX, int blockY, int blockZ) {
         if (!this.hasSeaLanterns) {
-            return false;
+            return 0;
         }
         int ux = (blockX - this.baseX) >> this.level;
         int uy = (blockY - this.baseY) >> this.level;
         int uz = (blockZ - this.baseZ) >> this.level;
         if (ux < 0 || ux + 1 >= this.size || uy < 0 || uy + 1 >= this.size || uz < 0 || uz + 1 >= this.size) {
-            return false;
+            return 0;
         }
-        int lantern = this.snapshot.states.vanilla.seaLantern;
         int s = this.size;
-        return this.stateOverride[((ux + 1) * s + (uy + 1)) * s + (uz + 1)] == lantern
-                || this.stateOverride[(ux * s + (uy + 1)) * s + (uz + 1)] == lantern
-                || this.stateOverride[((ux + 1) * s + uy) * s + (uz + 1)] == lantern
-                || this.stateOverride[((ux + 1) * s + (uy + 1)) * s + uz] == lantern;
+        int l = max(
+                this.stateEmission(this.stateOverride[((ux + 1) * s + (uy + 1)) * s + (uz + 1)]),
+                this.stateEmission(this.stateOverride[(ux * s + (uy + 1)) * s + (uz + 1)]));
+        l = max(l, this.stateEmission(this.stateOverride[((ux + 1) * s + uy) * s + (uz + 1)]));
+        return max(l, this.stateEmission(this.stateOverride[((ux + 1) * s + (uy + 1)) * s + uz]));
+    }
+
+    private int stateEmission(int fp2StateId) {
+        return fp2StateId > 0 ? BlockLevelConstants.unpackLightEmission(this.extStateData.packedLightAttrs(fp2StateId)) : 0;
     }
 
     /**
@@ -739,11 +768,19 @@ public final class BOPRoughContext1_12 {
         boolean heightField = level >= HEIGHT_FIELD_LEVEL;
         if (heightField) {
             this.fillHeightField(out, minBlockY, level, size);
-            if (this.structures.overlapsY(minBlockY, maxBlockY)) {
+            boolean needBopStructs = this.structures.overlapsY(minBlockY, maxBlockY);
+            boolean needCqrStructs = this.cqrStructures != null && this.cqrStructures.overlapsY(minBlockY, maxBlockY);
+            if (needBopStructs || needCqrStructs) {
                 Arrays.fill(this.stateOverride, 0);
                 this.hasStateOverrides = true;
-                this.hasSeaLanterns = this.structures.hasSeaLanterns();
-                this.structures.applyStructures(out, this.stateOverride, this.columnHeights, minBlockX, minBlockY, minBlockZ, level, size);
+                this.hasSeaLanterns = (needBopStructs && this.structures.hasSeaLanterns())
+                        || (needCqrStructs && this.cqrStructures.hasEmissive());
+                if (needBopStructs) {
+                    this.structures.applyStructures(out, this.stateOverride, this.columnHeights, minBlockX, minBlockY, minBlockZ, level, size);
+                }
+                if (needCqrStructs) {
+                    this.cqrStructures.applyStructures(out, this.stateOverride, this.columnHeights, this.vanillaBiomes, minBlockX, minBlockY, minBlockZ, level, size);
+                }
             }
             return;
         }
@@ -826,13 +863,15 @@ public final class BOPRoughContext1_12 {
 
         //Overlay structures, individual trees/giant features (level 0..2), or forest canopy (level 3)
         boolean needStructures = this.structures.overlapsY(minBlockY, maxBlockY);
+        boolean needCqrStructures = this.cqrStructures != null && this.cqrStructures.overlapsY(minBlockY, maxBlockY);
         boolean needTrees = level <= 2 && this.trees.overlapsY(minBlockY, maxBlockY);
         boolean needCanopyL3 = level == 3 && this.hasCanopy;
 
-        if (needStructures || needTrees || needCanopyL3) {
+        if (needStructures || needCqrStructures || needTrees || needCanopyL3) {
             Arrays.fill(this.stateOverride, 0);
             this.hasStateOverrides = true;
-            this.hasSeaLanterns = needStructures && this.structures.hasSeaLanterns();
+            this.hasSeaLanterns = (needStructures && this.structures.hasSeaLanterns())
+                    || (needCqrStructures && this.cqrStructures.hasEmissive());
 
             if (needCanopyL3) {
                 double invStep = 1.0d / step;
@@ -866,6 +905,9 @@ public final class BOPRoughContext1_12 {
 
             if (needStructures) {
                 this.structures.applyStructures(out, this.stateOverride, this.columnHeights, minBlockX, minBlockY, minBlockZ, level, size);
+            }
+            if (needCqrStructures) {
+                this.cqrStructures.applyStructures(out, this.stateOverride, this.columnHeights, this.vanillaBiomes, minBlockX, minBlockY, minBlockZ, level, size);
             }
             if (needTrees) {
                 this.trees.applyTrees(out, this.stateOverride, minBlockX, minBlockY, minBlockZ, level, size);

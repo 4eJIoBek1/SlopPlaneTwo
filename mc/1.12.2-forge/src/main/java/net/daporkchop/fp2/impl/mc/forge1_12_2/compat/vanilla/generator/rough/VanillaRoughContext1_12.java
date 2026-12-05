@@ -20,7 +20,12 @@
 package net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough;
 
 import lombok.NonNull;
+import net.daporkchop.fp2.api.world.level.BlockLevelConstants;
+import net.daporkchop.fp2.api.world.registry.FExtendedStateRegistryData;
 import net.daporkchop.fp2.api.world.registry.FGameRegistry;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRRoughStructures1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRTerrainAccess1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRWorldSnapshot1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.FastRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.BiomeHelper;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.IBiomeProvider;
@@ -47,15 +52,17 @@ import static net.daporkchop.lib.common.util.PValidation.*;
  *
  * @author DaPorkchop_
  */
-public class VanillaRoughContext1_12 {
+public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
     public final int size;
     public final int[] biomes; //fp2 biome ids
     public final int[] vanillaBiomes; //raw vanilla biome ids
 
     protected final FGameRegistry registry;
+    protected final FExtendedStateRegistryData extStateData;
     protected final VanillaRoughStates1_12 states;
     protected final VanillaMesaSurface1_12 mesaSurface;
     protected final VanillaRoughStructures1_12 structures;
+    protected final CQRRoughStructures1_12 cqrStructures;
     protected final VanillaRoughTrees1_12 trees;
 
     protected final IBiomeProvider biomeProvider;
@@ -126,6 +133,10 @@ public class VanillaRoughContext1_12 {
     protected int level = -1;
 
     public VanillaRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size) {
+        this(registry, world, size, null);
+    }
+
+    public VanillaRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size, CQRWorldSnapshot1_12 cqrSnapshot) {
         this.size = notNegative(size, "size");
         this.biomes = new int[this.size * this.size];
         this.vanillaBiomes = new int[this.size * this.size];
@@ -135,6 +146,7 @@ public class VanillaRoughContext1_12 {
         this.canopyStates = new int[this.size * this.size];
 
         this.registry = registry;
+        this.extStateData = registry.extendedStateRegistryData();
         this.states = new VanillaRoughStates1_12(registry);
         long seed = world.getSeed();
         this.mesaSurface = new VanillaMesaSurface1_12(seed, this.states);
@@ -155,7 +167,9 @@ public class VanillaRoughContext1_12 {
                 seed, seaLevel, mapFeatures,
                 this.settings.useVillages, this.settings.useTemples,
                 this.settings.useMonuments, this.settings.useMansions,
+                this.settings.useMineShafts,
                 this.states, this.biomeProvider);
+        this.cqrStructures = cqrSnapshot != null ? new CQRRoughStructures1_12(cqrSnapshot, 9) : null;
         this.trees = new VanillaRoughTrees1_12(seed, seaLevel, this.states);
 
         //create our own noise generators with the world seed, in EXACTLY the same order as
@@ -285,6 +299,9 @@ public class VanillaRoughContext1_12 {
 
         // 6. Prepare structures & trees/canopy for this tile column
         this.structures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
+        if (this.cqrStructures != null) {
+            this.cqrStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
+        }
 
         this.hasCanopy = false;
         if (level <= 2) {
@@ -297,7 +314,7 @@ public class VanillaRoughContext1_12 {
                     int wz = baseZ + (dz << level);
                     int colIdx = dx * this.size + dz;
                     double surf = this.columnHeights[colIdx];
-                    if (surf > -500.0d && !this.structures.excludesTrees(wx, wz)) {
+                    if (surf > -500.0d && !this.excludesTrees(wx, wz)) {
                         int rawBiome = this.vanillaBiomes[colIdx];
                         double ch = this.trees.canopyHeight(rawBiome, wx, wz, surf);
                         this.canopyHeights[colIdx] = ch;
@@ -314,6 +331,25 @@ public class VanillaRoughContext1_12 {
                 }
             }
         }
+    }
+
+    /**
+     * Returns {@code true} if {@code (wx, wz)} lies inside any active vanilla or CQR structure's tree-exclusion zone.
+     */
+    public boolean excludesTrees(int wx, int wz) {
+        return this.structures.excludesTrees(wx, wz)
+                || (this.cqrStructures != null && this.cqrStructures.excludesTrees(wx, wz));
+    }
+
+    @Override
+    public int sampleExactBiome(int wx, int wz) {
+        this.biomeProvider.generateBiomes(wx, wz, 0, 1, this.singleBiomeScratch);
+        return this.singleBiomeScratch[0];
+    }
+
+    @Override
+    public boolean isVanillaStructureInRange(int chunkX, int chunkZ, int radiusChunks, int structureMask) {
+        return this.structures.isVanillaStructureInRange(chunkX, chunkZ, radiusChunks, structureMask);
     }
 
     /**
@@ -488,24 +524,29 @@ public class VanillaRoughContext1_12 {
     }
 
     /**
-     * Returns {@code true} if any corner of the voxel at {@code (blockX, blockY, blockZ)} is a sea lantern override.
+     * Returns the maximum block light emission ({@code 0..15}) among the corners of the voxel at {@code (blockX, blockY, blockZ)}
+     * when emissive structures (such as ocean monument sea lanterns or CQR volcano lava/glowstone) are active.
      */
-    public boolean isSeaLanternNear(int blockX, int blockY, int blockZ) {
+    public int getBlockLightNear(int blockX, int blockY, int blockZ) {
         if (!this.hasSeaLanterns) {
-            return false;
+            return 0;
         }
         int ux = (blockX - this.baseX) >> this.level;
         int uy = (blockY - this.baseY) >> this.level;
         int uz = (blockZ - this.baseZ) >> this.level;
         if (ux < 0 || ux + 1 >= this.size || uy < 0 || uy + 1 >= this.size || uz < 0 || uz + 1 >= this.size) {
-            return false;
+            return 0;
         }
-        int lantern = this.states.seaLantern;
         int s = this.size;
-        return this.stateOverride[((ux + 1) * s + (uy + 1)) * s + (uz + 1)] == lantern
-                || this.stateOverride[(ux * s + (uy + 1)) * s + (uz + 1)] == lantern
-                || this.stateOverride[((ux + 1) * s + uy) * s + (uz + 1)] == lantern
-                || this.stateOverride[((ux + 1) * s + (uy + 1)) * s + uz] == lantern;
+        int l = max(
+                this.stateEmission(this.stateOverride[((ux + 1) * s + (uy + 1)) * s + (uz + 1)]),
+                this.stateEmission(this.stateOverride[(ux * s + (uy + 1)) * s + (uz + 1)]));
+        l = max(l, this.stateEmission(this.stateOverride[((ux + 1) * s + uy) * s + (uz + 1)]));
+        return max(l, this.stateEmission(this.stateOverride[((ux + 1) * s + (uy + 1)) * s + uz]));
+    }
+
+    private int stateEmission(int fp2StateId) {
+        return fp2StateId > 0 ? BlockLevelConstants.unpackLightEmission(this.extStateData.packedLightAttrs(fp2StateId)) : 0;
     }
 
     /**
@@ -578,11 +619,19 @@ public class VanillaRoughContext1_12 {
 
         if (heightField) {
             this.fillHeightField(out, minBlockY, level, size);
-            if (this.structures.overlapsY(minBlockY, maxBlockY)) {
+            boolean needVanillaStructs = this.structures.overlapsY(minBlockY, maxBlockY);
+            boolean needCqrStructs = this.cqrStructures != null && this.cqrStructures.overlapsY(minBlockY, maxBlockY);
+            if (needVanillaStructs || needCqrStructs) {
                 Arrays.fill(this.stateOverride, 0);
                 this.hasStateOverrides = true;
-                this.hasSeaLanterns = this.structures.hasSeaLanterns();
-                this.structures.applyStructures(out, this.stateOverride, this.columnHeights, minBlockX, minBlockY, minBlockZ, level, size);
+                this.hasSeaLanterns = (needVanillaStructs && this.structures.hasSeaLanterns())
+                        || (needCqrStructs && this.cqrStructures.hasEmissive());
+                if (needVanillaStructs) {
+                    this.structures.applyStructures(out, this.stateOverride, this.columnHeights, minBlockX, minBlockY, minBlockZ, level, size);
+                }
+                if (needCqrStructs) {
+                    this.cqrStructures.applyStructures(out, this.stateOverride, this.columnHeights, this.vanillaBiomes, minBlockX, minBlockY, minBlockZ, level, size);
+                }
             }
             return;
         }
@@ -667,13 +716,15 @@ public class VanillaRoughContext1_12 {
 
         //Overlay structures, individual trees (level 0..2), or forest canopy (level 3)
         boolean needStructures = this.structures.overlapsY(minBlockY, maxBlockY);
+        boolean needCqrStructures = this.cqrStructures != null && this.cqrStructures.overlapsY(minBlockY, maxBlockY);
         boolean needTrees = level <= 2 && this.trees.overlapsY(minBlockY, maxBlockY);
         boolean needCanopyL3 = level == 3 && this.hasCanopy;
 
-        if (needStructures || needTrees || needCanopyL3) {
+        if (needStructures || needCqrStructures || needTrees || needCanopyL3) {
             Arrays.fill(this.stateOverride, 0);
             this.hasStateOverrides = true;
-            this.hasSeaLanterns = needStructures && this.structures.hasSeaLanterns();
+            this.hasSeaLanterns = (needStructures && this.structures.hasSeaLanterns())
+                    || (needCqrStructures && this.cqrStructures.hasEmissive());
 
             if (needCanopyL3) {
                 double invStep = 1.0d / step;
@@ -707,6 +758,9 @@ public class VanillaRoughContext1_12 {
 
             if (needStructures) {
                 this.structures.applyStructures(out, this.stateOverride, this.columnHeights, minBlockX, minBlockY, minBlockZ, level, size);
+            }
+            if (needCqrStructures) {
+                this.cqrStructures.applyStructures(out, this.stateOverride, this.columnHeights, this.vanillaBiomes, minBlockX, minBlockY, minBlockZ, level, size);
             }
             if (needTrees) {
                 this.trees.applyTrees(out, this.stateOverride, minBlockX, minBlockY, minBlockZ, level, size);

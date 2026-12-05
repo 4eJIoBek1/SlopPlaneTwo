@@ -171,7 +171,7 @@ public class BOPRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
 
     @Override
     protected void populateVoxelBlockData(int blockX, int blockY, int blockZ, int level, double nx, double ny, double nz, TileData data, BOPRoughContext1_12 ctx) {
-        int blockLight = ctx.isSeaLanternNear(blockX, blockY, blockZ) ? 15 : 0;
+        int blockLight = ctx.getBlockLightNear(blockX, blockY, blockZ);
         blockY++;
 
         int seaLevel = this.snapshot.seaLevel >> level << level;

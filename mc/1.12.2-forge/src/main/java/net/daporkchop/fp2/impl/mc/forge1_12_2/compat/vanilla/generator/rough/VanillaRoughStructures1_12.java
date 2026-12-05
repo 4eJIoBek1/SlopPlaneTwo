@@ -20,6 +20,7 @@
 package net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough;
 
 import lombok.NonNull;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRTerrainAccess1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.FastRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.IBiomeProvider;
 import net.minecraft.init.Biomes;
@@ -87,6 +88,7 @@ public final class VanillaRoughStructures1_12 {
     private final boolean useTemples;
     private final boolean useMonuments;
     private final boolean useMansions;
+    private final boolean useMineshafts;
     private final VanillaRoughStates1_12 states;
     private final IBiomeProvider biomeProvider;
 
@@ -132,6 +134,7 @@ public final class VanillaRoughStructures1_12 {
             boolean useTemples,
             boolean useMonuments,
             boolean useMansions,
+            boolean useMineshafts,
             @NonNull VanillaRoughStates1_12 states,
             @NonNull IBiomeProvider biomeProvider) {
         this.worldSeed = worldSeed;
@@ -140,6 +143,7 @@ public final class VanillaRoughStructures1_12 {
         this.useTemples = mapFeaturesEnabled && useTemples;
         this.useMonuments = mapFeaturesEnabled && useMonuments;
         this.useMansions = mapFeaturesEnabled && useMansions;
+        this.useMineshafts = mapFeaturesEnabled && useMineshafts;
         this.states = states;
         this.biomeProvider = biomeProvider;
 
@@ -409,6 +413,113 @@ public final class VanillaRoughStructures1_12 {
 
     private boolean isVillageBiome(int b) {
         return b == this.idPlains || b == this.idDesert || b == this.idSavanna || b == this.idTaiga;
+    }
+
+    private boolean isScatteredBiome(int b) {
+        return b == this.idDesert || b == this.idDesertHills
+                || b == this.idJungle || b == this.idJungleHills
+                || b == this.idSwampland
+                || b == this.idIcePlains || b == this.idColdTaiga;
+    }
+
+    /**
+     * Thread-safe check matching CQR's {@code StructureHelper.isStructureInRange} for vanilla Overworld structures.
+     */
+    public boolean isVanillaStructureInRange(int chunkX, int chunkZ, int radiusChunks, int structureMask) {
+        if (radiusChunks < 0 || structureMask == 0) {
+            return false;
+        }
+        if ((structureMask & CQRTerrainAccess1_12.STRUCT_VILLAGE) != 0 && this.useVillages
+                && this.hasVanillaGridStructureInRange(KIND_VILLAGE, VILLAGE_SPACING, chunkX, chunkZ, radiusChunks)) {
+            return true;
+        }
+        if ((structureMask & CQRTerrainAccess1_12.STRUCT_TEMPLE) != 0 && this.useTemples
+                && this.hasVanillaGridStructureInRange(KIND_DESERT_PYRAMID, SCATTERED_SPACING, chunkX, chunkZ, radiusChunks)) {
+            return true;
+        }
+        if ((structureMask & CQRTerrainAccess1_12.STRUCT_MONUMENT) != 0 && this.useMonuments
+                && this.hasVanillaGridStructureInRange(KIND_OCEAN_MONUMENT, MONUMENT_SPACING, chunkX, chunkZ, radiusChunks)) {
+            return true;
+        }
+        if ((structureMask & CQRTerrainAccess1_12.STRUCT_MANSION) != 0 && this.useMansions
+                && this.hasVanillaGridStructureInRange(KIND_WOODLAND_MANSION, MANSION_SPACING, chunkX, chunkZ, radiusChunks)) {
+            return true;
+        }
+        if ((structureMask & CQRTerrainAccess1_12.STRUCT_MINESHAFT) != 0 && this.useMineshafts) {
+            for (int r = 0; r <= radiusChunks; r++) {
+                for (int dx = -r; dx <= r; dx++) {
+                    boolean edgeX = dx == -r || dx == r;
+                    for (int dz = -r; dz <= r; dz++) {
+                        if (!edgeX && dz != -r && dz != r) {
+                            continue;
+                        }
+                        int cx2 = chunkX + dx;
+                        int cz2 = chunkZ + dz;
+                        this.scratchRand.setSeed((long) (cx2 ^ cz2) ^ this.worldSeed);
+                        this.scratchRand.nextInt();
+                        if (this.scratchRand.nextDouble() < 0.004d
+                                && this.scratchRand.nextInt(80) < max(abs(cx2), abs(cz2))) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean hasVanillaGridStructureInRange(int gridKind, int spacing, int chunkX, int chunkZ, int r) {
+        int minRX = Math.floorDiv(chunkX - r, spacing);
+        int maxRX = Math.floorDiv(chunkX + r, spacing);
+        int minRZ = Math.floorDiv(chunkZ - r, spacing);
+        int maxRZ = Math.floorDiv(chunkZ + r, spacing);
+        for (int rx = minRX; rx <= maxRX; rx++) {
+            for (int rz = minRZ; rz <= maxRZ; rz++) {
+                int cx;
+                int cz;
+                if (gridKind == KIND_VILLAGE) {
+                    this.setRegionSeed(rx, rz, VILLAGE_SALT);
+                    cx = rx * VILLAGE_SPACING + this.scratchRand.nextInt(VILLAGE_RANGE);
+                    cz = rz * VILLAGE_SPACING + this.scratchRand.nextInt(VILLAGE_RANGE);
+                } else if (gridKind == KIND_DESERT_PYRAMID) {
+                    this.setRegionSeed(rx, rz, SCATTERED_SALT);
+                    cx = rx * SCATTERED_SPACING + this.scratchRand.nextInt(SCATTERED_RANGE);
+                    cz = rz * SCATTERED_SPACING + this.scratchRand.nextInt(SCATTERED_RANGE);
+                } else if (gridKind == KIND_OCEAN_MONUMENT) {
+                    this.setRegionSeed(rx, rz, MONUMENT_SALT);
+                    cx = rx * MONUMENT_SPACING + (this.scratchRand.nextInt(MONUMENT_RANGE) + this.scratchRand.nextInt(MONUMENT_RANGE)) / 2;
+                    cz = rz * MONUMENT_SPACING + (this.scratchRand.nextInt(MONUMENT_RANGE) + this.scratchRand.nextInt(MONUMENT_RANGE)) / 2;
+                } else {
+                    this.setRegionSeed(rx, rz, MANSION_SALT);
+                    cx = rx * MANSION_SPACING + (this.scratchRand.nextInt(MANSION_RANGE) + this.scratchRand.nextInt(MANSION_RANGE)) / 2;
+                    cz = rz * MANSION_SPACING + (this.scratchRand.nextInt(MANSION_RANGE) + this.scratchRand.nextInt(MANSION_RANGE)) / 2;
+                }
+                if (abs(cx - chunkX) > r || abs(cz - chunkZ) > r) {
+                    continue;
+                }
+                int ax = (cx << 4) + 8;
+                int az = (cz << 4) + 8;
+                if (gridKind == KIND_VILLAGE) {
+                    if (this.isVillageBiome(this.sampleGenBiome(ax, az))) {
+                        return true;
+                    }
+                } else if (gridKind == KIND_DESERT_PYRAMID) {
+                    if (this.isScatteredBiome(this.sampleExactBiome(ax, az))) {
+                        return true;
+                    }
+                } else if (gridKind == KIND_OCEAN_MONUMENT) {
+                    if (this.areGenBiomesViable(ax, az, 16, true, false, false)
+                            && this.areGenBiomesViable(ax, az, 29, false, true, false)) {
+                        return true;
+                    }
+                } else {
+                    if (this.areGenBiomesViable(ax, az, 32, false, false, true)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     // ==================== STRUCTURE BUILDERS ====================
