@@ -220,8 +220,10 @@ public class FP2Vanilla1_12 {
             World world = entity.world;
             int playerX = MathHelper.floor(entity.posX);
             int playerZ = MathHelper.floor(entity.posZ);
-            if (world.provider.doesXZShowFog(playerX, playerZ)
-                    || Minecraft.getMinecraft().ingameGUI.getBossOverlay().shouldCreateFog()) {
+            // Note: do NOT bail out on world.provider.doesXZShowFog(playerX, playerZ) (always true in the Nether):
+            // BOP's FogEventHandler runs in the Nether too and still suffers from float ULP overflow on weightBiomeFog
+            // when FP2 sets a huge farPlaneDistance, causing severe fog flickering on movement in BOP Nether biomes.
+            if (Minecraft.getMinecraft().ingameGUI.getBossOverlay().shouldCreateFog()) {
                 return;
             }
 

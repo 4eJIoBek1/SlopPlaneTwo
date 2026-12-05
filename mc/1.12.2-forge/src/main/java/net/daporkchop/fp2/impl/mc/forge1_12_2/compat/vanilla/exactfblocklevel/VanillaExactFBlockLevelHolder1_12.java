@@ -321,6 +321,27 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
                         }
                         chunk.checkLight();
 
+                        if (!chunk.isLightPopulated()) {
+                            // Alfheim (and similar lighting engines) require neighbor chunks' lighting to be initialized too,
+                            // which in turn requires a 5x5 neighborhood loaded around (x, z).
+                            for (int dx = -2; dx <= 2; dx++) {
+                                for (int dz = -2; dz <= 2; dz++) {
+                                    this.world.getChunk(x + dx, z + dz);
+                                }
+                            }
+                            for (int dx = -1; dx <= 1; dx++) {
+                                for (int dz = -1; dz <= 1; dz++) {
+                                    if (dx != 0 || dz != 0) {
+                                        Chunk neighbor = this.world.getChunk(x + dx, z + dz);
+                                        if (!neighbor.isLightPopulated()) {
+                                            neighbor.checkLight();
+                                        }
+                                    }
+                                }
+                            }
+                            chunk.checkLight();
+                        }
+
                         //if that isn't enough, we throw our hands up in despair and then die
                         checkState(chunk.isLightPopulated(), "chunk at (%d, %d) couldn't be lit!", x, z);
                     }
