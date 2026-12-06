@@ -241,8 +241,9 @@ public final class VanillaRoughTrees1_12 {
                     continue;
                 }
 
+                float effProb = p.cellProb * ctx.rcVanillaTreeKeepFactor(biomeId, p.shape == SHAPE_MUSHROOM);
                 float existRoll = ((h >>> 8) & 0xFFFFL) / 65536.0f;
-                if (existRoll >= p.cellProb) {
+                if (existRoll >= effProb) {
                     continue;
                 }
 

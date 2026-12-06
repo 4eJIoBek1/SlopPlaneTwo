@@ -185,8 +185,11 @@ public final class BOPRoughTrees1_12 {
                     continue;
                 }
 
+                boolean isVanillaMushroom = !giantPass && variants.length > 0
+                        && (variants[0].shape == SHAPE_MUSHROOM_RED || variants[0].shape == SHAPE_MUSHROOM_BROWN);
+                float effProb = prob * ctx.rcVanillaTreeKeepFactor(biomeId, isVanillaMushroom);
                 float existRoll = ((h >>> 8) & 0xFFFFL) / 65536.0f;
-                if (existRoll >= prob) {
+                if (existRoll >= effProb) {
                     continue;
                 }
 

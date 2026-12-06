@@ -23,6 +23,7 @@ import lombok.NonNull;
 import net.daporkchop.fp2.api.world.registry.FGameRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.world.biome.ATBiome1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRWorldSnapshot1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.reccomplex.RCWorldSnapshot1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.VanillaRoughStates1_12;
 import net.minecraft.block.BlockLog;
 import net.minecraft.block.state.IBlockState;
@@ -88,8 +89,9 @@ public final class BOPWorldSnapshot1_12 {
     public final boolean useMansions;
     public final boolean useMineshafts;
 
-    //Optional Chocolate Quest Repoured snapshot (null if CQR is not installed or inactive in this dim)
+    //Optional Chocolate Quest Repoured and Recurrent Complex snapshots (null if not installed or inactive in this dim)
     public final CQRWorldSnapshot1_12 cqrSnapshot;
+    public final RCWorldSnapshot1_12 rcSnapshot;
 
     //Pre-resolved vanilla + BOP block state IDs
     public final BOPRoughStates1_12 states;
@@ -160,6 +162,7 @@ public final class BOPWorldSnapshot1_12 {
         this.useMansions = readBooleanFieldOrDefault(this.bopSettingsObj, "useMansions", true);
         this.useMineshafts = readBooleanFieldOrDefault(this.bopSettingsObj, "useMineShafts", true);
         this.cqrSnapshot = CQRWorldSnapshot1_12.tryCreate(registry, world);
+        this.rcSnapshot = RCWorldSnapshot1_12.tryCreate(registry, world);
 
         this.states = new BOPRoughStates1_12(registry);
 

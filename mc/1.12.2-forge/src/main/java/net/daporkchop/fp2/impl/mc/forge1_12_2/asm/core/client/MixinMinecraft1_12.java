@@ -138,6 +138,8 @@ public abstract class MixinMinecraft1_12 implements ClientThreadMarkedFutureExec
             require = 1, allow = 1)
     private void fp2_updateFramebufferSize_notifyFramebufferResize(CallbackInfo ci) {
         this.fp2_ensureFramebufferStencil();
-        fp2().client().framebufferResizeListeners().dispatcher().onFramebufferResize(this.displayWidth, this.displayHeight);
+        if (fp2() != null && fp2().hasClient()) {
+            fp2().client().framebufferResizeListeners().dispatcher().onFramebufferResize(this.displayWidth, this.displayHeight);
+        }
     }
 }

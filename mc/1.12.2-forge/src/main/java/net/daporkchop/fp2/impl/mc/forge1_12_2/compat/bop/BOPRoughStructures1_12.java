@@ -94,6 +94,13 @@ public final class BOPRoughStructures1_12 {
     private final boolean useMonuments;
     private final boolean useMansions;
     private final boolean useMineshafts;
+    private int exclusionSearchPad = EXCLUSION_SEARCH_PAD;
+
+    public void setMinExclusionSearchPad(int minPad) {
+        if (minPad > this.exclusionSearchPad) {
+            this.exclusionSearchPad = minPad;
+        }
+    }
 
     private final Random scratchRand = new Random();
 
@@ -167,7 +174,8 @@ public final class BOPRoughStructures1_12 {
 
     private void collectGrid(int gridKind, int spacingChunks, int maxRadius, int tileMinX, int tileMaxX, int tileMinZ, int tileMaxZ, int level, BOPRoughContext1_12 ctx) {
         int spacingBlocks = spacingChunks << 4;
-        int searchRadius = maxRadius + EXCLUSION_SEARCH_PAD;
+        int exclPad = (level <= 2) ? this.exclusionSearchPad : EXCLUSION_SEARCH_PAD;
+        int searchRadius = maxRadius + exclPad;
         int minRX = Math.floorDiv(tileMinX - searchRadius, spacingBlocks);
         int maxRX = Math.floorDiv(tileMaxX + searchRadius, spacingBlocks);
         int minRZ = Math.floorDiv(tileMinZ - searchRadius, spacingBlocks);
@@ -209,8 +217,8 @@ public final class BOPRoughStructures1_12 {
                 if (level > inst.maxVisibleLevel) {
                     continue;
                 }
-                if (inst.maxX + EXCLUSION_SEARCH_PAD < tileMinX || inst.minX - EXCLUSION_SEARCH_PAD > tileMaxX
-                        || inst.maxZ + EXCLUSION_SEARCH_PAD < tileMinZ || inst.minZ - EXCLUSION_SEARCH_PAD > tileMaxZ) {
+                if (inst.maxX + exclPad < tileMinX || inst.minX - exclPad > tileMaxX
+                        || inst.maxZ + exclPad < tileMinZ || inst.minZ - exclPad > tileMaxZ) {
                     continue;
                 }
 

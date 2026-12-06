@@ -26,6 +26,8 @@ import net.daporkchop.fp2.api.world.registry.FGameRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRRoughStructures1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRTerrainAccess1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRWorldSnapshot1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.reccomplex.RCRoughStructures1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.reccomplex.RCWorldSnapshot1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.FastRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.BiomeHelper;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.IBiomeProvider;
@@ -63,6 +65,8 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
     protected final VanillaMesaSurface1_12 mesaSurface;
     protected final VanillaRoughStructures1_12 structures;
     protected final CQRRoughStructures1_12 cqrStructures;
+    protected final RCWorldSnapshot1_12 rcSnapshot;
+    protected final RCRoughStructures1_12 rcStructures;
     protected final VanillaRoughTrees1_12 trees;
 
     protected final IBiomeProvider biomeProvider;
@@ -133,10 +137,14 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
     protected int level = -1;
 
     public VanillaRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size) {
-        this(registry, world, size, null);
+        this(registry, world, size, null, null);
     }
 
     public VanillaRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size, CQRWorldSnapshot1_12 cqrSnapshot) {
+        this(registry, world, size, cqrSnapshot, null);
+    }
+
+    public VanillaRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size, CQRWorldSnapshot1_12 cqrSnapshot, RCWorldSnapshot1_12 rcSnapshot) {
         this.size = notNegative(size, "size");
         this.biomes = new int[this.size * this.size];
         this.vanillaBiomes = new int[this.size * this.size];
@@ -169,7 +177,14 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
                 this.settings.useMonuments, this.settings.useMansions,
                 this.settings.useMineShafts,
                 this.states, this.biomeProvider);
-        this.cqrStructures = cqrSnapshot != null ? new CQRRoughStructures1_12(cqrSnapshot, 9) : null;
+        int baseTreePad = 9;
+        int structExclPad = (rcSnapshot != null && rcSnapshot.hasAnyDecoration)
+                ? max(baseTreePad, max(rcSnapshot.maxDecHalfExtent + 4, baseTreePad + (rcSnapshot.maxDecHalfExtent >>> 1) + 2) + 2)
+                : baseTreePad;
+        this.structures.setMinExclusionSearchPad(structExclPad);
+        this.cqrStructures = cqrSnapshot != null ? new CQRRoughStructures1_12(cqrSnapshot, structExclPad) : null;
+        this.rcSnapshot = rcSnapshot;
+        this.rcStructures = rcSnapshot != null ? new RCRoughStructures1_12(rcSnapshot, baseTreePad) : null;
         this.trees = new VanillaRoughTrees1_12(seed, seaLevel, this.states);
 
         //create our own noise generators with the world seed, in EXACTLY the same order as
@@ -302,6 +317,9 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         if (this.cqrStructures != null) {
             this.cqrStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
         }
+        if (this.rcStructures != null) {
+            this.rcStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this, this::excludesTreesNonRC);
+        }
 
         this.hasCanopy = false;
         if (level <= 2) {
@@ -333,12 +351,27 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         }
     }
 
-    /**
-     * Returns {@code true} if {@code (wx, wz)} lies inside any active vanilla or CQR structure's tree-exclusion zone.
-     */
-    public boolean excludesTrees(int wx, int wz) {
+    private boolean excludesTreesNonRC(int wx, int wz) {
         return this.structures.excludesTrees(wx, wz)
                 || (this.cqrStructures != null && this.cqrStructures.excludesTrees(wx, wz));
+    }
+
+    /**
+     * Returns {@code true} if {@code (wx, wz)} lies inside any active vanilla, CQR, or Recurrent Complex structure's tree-exclusion zone.
+     */
+    public boolean excludesTrees(int wx, int wz) {
+        return this.excludesTreesNonRC(wx, wz)
+                || (this.rcStructures != null && this.rcStructures.excludesTrees(wx, wz));
+    }
+
+    /**
+     * Returns the fraction ({@code 0..1]) of vanilla trees or giant mushrooms left unreplaced by Recurrent Complex
+     * in {@code vanillaBiomeId}.
+     */
+    public float rcVanillaTreeKeepFactor(int vanillaBiomeId, boolean isMushroom) {
+        return this.rcSnapshot != null
+                ? this.rcSnapshot.decorationVanillaKeepFactor(vanillaBiomeId, isMushroom ? RCWorldSnapshot1_12.DEC_BIG_SHROOM : RCWorldSnapshot1_12.DEC_TREE)
+                : 1.0f;
     }
 
     @Override
@@ -621,16 +654,21 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
             this.fillHeightField(out, minBlockY, level, size);
             boolean needVanillaStructs = this.structures.overlapsY(minBlockY, maxBlockY);
             boolean needCqrStructs = this.cqrStructures != null && this.cqrStructures.overlapsY(minBlockY, maxBlockY);
-            if (needVanillaStructs || needCqrStructs) {
+            boolean needRcStructs = this.rcStructures != null && this.rcStructures.overlapsY(minBlockY, maxBlockY);
+            if (needVanillaStructs || needCqrStructs || needRcStructs) {
                 Arrays.fill(this.stateOverride, 0);
                 this.hasStateOverrides = true;
                 this.hasSeaLanterns = (needVanillaStructs && this.structures.hasSeaLanterns())
-                        || (needCqrStructs && this.cqrStructures.hasEmissive());
+                        || (needCqrStructs && this.cqrStructures.hasEmissive())
+                        || (needRcStructs && this.rcStructures.hasEmissive());
                 if (needVanillaStructs) {
                     this.structures.applyStructures(out, this.stateOverride, this.columnHeights, minBlockX, minBlockY, minBlockZ, level, size);
                 }
                 if (needCqrStructs) {
                     this.cqrStructures.applyStructures(out, this.stateOverride, this.columnHeights, this.vanillaBiomes, minBlockX, minBlockY, minBlockZ, level, size);
+                }
+                if (needRcStructs) {
+                    this.rcStructures.applyStructures(out, this.stateOverride, this.columnHeights, this.vanillaBiomes, minBlockX, minBlockY, minBlockZ, level, size);
                 }
             }
             return;
@@ -717,14 +755,16 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         //Overlay structures, individual trees (level 0..2), or forest canopy (level 3)
         boolean needStructures = this.structures.overlapsY(minBlockY, maxBlockY);
         boolean needCqrStructures = this.cqrStructures != null && this.cqrStructures.overlapsY(minBlockY, maxBlockY);
+        boolean needRcStructures = this.rcStructures != null && this.rcStructures.overlapsY(minBlockY, maxBlockY);
         boolean needTrees = level <= 2 && this.trees.overlapsY(minBlockY, maxBlockY);
         boolean needCanopyL3 = level == 3 && this.hasCanopy;
 
-        if (needStructures || needCqrStructures || needTrees || needCanopyL3) {
+        if (needStructures || needCqrStructures || needRcStructures || needTrees || needCanopyL3) {
             Arrays.fill(this.stateOverride, 0);
             this.hasStateOverrides = true;
             this.hasSeaLanterns = (needStructures && this.structures.hasSeaLanterns())
-                    || (needCqrStructures && this.cqrStructures.hasEmissive());
+                    || (needCqrStructures && this.cqrStructures.hasEmissive())
+                    || (needRcStructures && this.rcStructures.hasEmissive());
 
             if (needCanopyL3) {
                 double invStep = 1.0d / step;
@@ -761,6 +801,9 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
             }
             if (needCqrStructures) {
                 this.cqrStructures.applyStructures(out, this.stateOverride, this.columnHeights, this.vanillaBiomes, minBlockX, minBlockY, minBlockZ, level, size);
+            }
+            if (needRcStructures) {
+                this.rcStructures.applyStructures(out, this.stateOverride, this.columnHeights, this.vanillaBiomes, minBlockX, minBlockY, minBlockZ, level, size);
             }
             if (needTrees) {
                 this.trees.applyTrees(out, this.stateOverride, minBlockX, minBlockY, minBlockZ, level, size);

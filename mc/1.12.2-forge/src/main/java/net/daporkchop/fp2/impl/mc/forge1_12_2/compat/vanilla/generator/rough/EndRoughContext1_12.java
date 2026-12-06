@@ -26,6 +26,8 @@ import net.daporkchop.fp2.api.world.registry.FGameRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRRoughStructures1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRTerrainAccess1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRWorldSnapshot1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.reccomplex.RCRoughStructures1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.reccomplex.RCWorldSnapshot1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.FastRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.BiomeHelper;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.IBiomeProvider;
@@ -75,6 +77,7 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
     protected final FGameRegistry registry;
     protected final FExtendedStateRegistryData extStateData;
     protected final CQRRoughStructures1_12 cqrStructures;
+    protected final RCRoughStructures1_12 rcStructures;
     protected final int skyBiomeId;
     protected final int[] stateOverride;
     protected boolean hasStateOverrides;
@@ -108,18 +111,23 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
     protected int level = -1;
 
     public EndRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size) {
-        this(registry, world, size, null);
+        this(registry, world, size, null, null);
     }
 
     public EndRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size, CQRWorldSnapshot1_12 cqrSnapshot) {
+        this(registry, world, size, cqrSnapshot, null);
+    }
+
+    public EndRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size, CQRWorldSnapshot1_12 cqrSnapshot, RCWorldSnapshot1_12 rcSnapshot) {
         this.size = size;
         this.biomes = new int[this.size * this.size];
 
         this.registry = registry;
         this.extStateData = registry.extendedStateRegistryData();
         this.cqrStructures = cqrSnapshot != null ? new CQRRoughStructures1_12(cqrSnapshot, 2) : null;
+        this.rcStructures = rcSnapshot != null ? new RCRoughStructures1_12(rcSnapshot, 2) : null;
         this.skyBiomeId = Biome.getIdForBiome(Biomes.SKY);
-        this.stateOverride = cqrSnapshot != null ? new int[this.size * this.size * this.size] : null;
+        this.stateOverride = (cqrSnapshot != null || rcSnapshot != null) ? new int[this.size * this.size * this.size] : null;
 
         this.biomeProvider = BiomeHelper.from(world.getBiomeProvider());
 
@@ -172,9 +180,14 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
             }
         }
 
-        if (this.cqrStructures != null) {
+        if (this.cqrStructures != null || this.rcStructures != null) {
             int spanBlocks = (this.size - 1) << level;
-            this.cqrStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
+            if (this.cqrStructures != null) {
+                this.cqrStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
+            }
+            if (this.rcStructures != null) {
+                this.rcStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this, null);
+            }
         }
     }
 
@@ -452,12 +465,19 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
             }
         }
 
-        if (this.cqrStructures != null && this.stateOverride != null
-                && this.cqrStructures.overlapsY(minBlockY, minBlockY + spanBlocks)) {
+        boolean needCqr = this.cqrStructures != null && this.cqrStructures.overlapsY(minBlockY, minBlockY + spanBlocks);
+        boolean needRc = this.rcStructures != null && this.rcStructures.overlapsY(minBlockY, minBlockY + spanBlocks);
+        if (this.stateOverride != null && (needCqr || needRc)) {
             Arrays.fill(this.stateOverride, 0);
             this.hasStateOverrides = true;
-            this.hasEmissive = this.cqrStructures.hasEmissive();
-            this.cqrStructures.applyStructures(out, this.stateOverride, null, null, minBlockX, minBlockY, minBlockZ, level, size);
+            this.hasEmissive = (needCqr && this.cqrStructures.hasEmissive())
+                    || (needRc && this.rcStructures.hasEmissive());
+            if (needCqr) {
+                this.cqrStructures.applyStructures(out, this.stateOverride, null, null, minBlockX, minBlockY, minBlockZ, level, size);
+            }
+            if (needRc) {
+                this.rcStructures.applyStructures(out, this.stateOverride, null, null, minBlockX, minBlockY, minBlockZ, level, size);
+            }
         }
     }
 

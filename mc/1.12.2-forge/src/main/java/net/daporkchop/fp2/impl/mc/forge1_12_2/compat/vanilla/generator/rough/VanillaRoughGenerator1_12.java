@@ -30,6 +30,7 @@ import net.daporkchop.fp2.core.engine.server.gen.rough.AbstractDualContouringRou
 import net.daporkchop.fp2.core.server.world.level.IFarLevelServer;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.world.biome.ATBiome1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRWorldSnapshot1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.reccomplex.RCWorldSnapshot1_12;
 import net.daporkchop.lib.common.reference.ReferenceStrength;
 import net.daporkchop.lib.common.reference.cache.Cached;
 import net.minecraft.block.state.IBlockState;
@@ -60,6 +61,7 @@ import static net.daporkchop.fp2.core.engine.EngineConstants.*;
  */
 public class VanillaRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGenerator<VanillaRoughContext1_12> {
     protected final CQRWorldSnapshot1_12 cqrSnapshot;
+    protected final RCWorldSnapshot1_12 rcSnapshot;
     protected final Cached<VanillaRoughContext1_12> ctx;
 
     public VanillaRoughGenerator1_12(@NonNull IFarLevelServer world, @NonNull IFarTileProvider provider) {
@@ -67,7 +69,8 @@ public class VanillaRoughGenerator1_12 extends AbstractDualContouringRoughVoxelG
 
         WorldServer worldServer = (WorldServer) world.implLevel();
         this.cqrSnapshot = CQRWorldSnapshot1_12.tryCreate(this.registry(), worldServer);
-        this.ctx = Cached.threadLocal(() -> new VanillaRoughContext1_12(this.registry(), worldServer, CACHE_SIZE, this.cqrSnapshot), ReferenceStrength.WEAK);
+        this.rcSnapshot = RCWorldSnapshot1_12.tryCreate(this.registry(), worldServer);
+        this.ctx = Cached.threadLocal(() -> new VanillaRoughContext1_12(this.registry(), worldServer, CACHE_SIZE, this.cqrSnapshot, this.rcSnapshot), ReferenceStrength.WEAK);
     }
 
     @Override
