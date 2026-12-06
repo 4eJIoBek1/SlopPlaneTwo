@@ -43,6 +43,7 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumBlockRenderType;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 
 import java.lang.reflect.Constructor;
@@ -109,6 +110,17 @@ public final class RCStructureVoxelGrid1_12 {
     public final int[] palette;
 
     /**
+     * Per-palette-code {@code TransformerRuins.stability} exponent (aligned with {@link #palette}),
+     * or {@code null} if this structure has no active ruin decay rules.
+     */
+    public final float[] paletteDecayExp;
+
+    /**
+     * Active {@code TransformerRuins} rules with non-zero decay (empty array if none).
+     */
+    public final RuinRule[] ruins;
+
+    /**
      * Lowest local Y containing {@link #VOXEL_NATURAL_SOLID} for each column {@code lx * sizeZ + lz},
      * or {@link Short#MAX_VALUE} if none. Used to extend natural earthen foundations cleanly onto slopes.
      */
@@ -131,6 +143,8 @@ public final class RCStructureVoxelGrid1_12 {
     private RCStructureVoxelGrid1_12(
             int sizeX, int sizeY, int sizeZ,
             int[] palette,
+            float[] paletteDecayExp,
+            RuinRule[] ruins,
             boolean hasEmissive,
             boolean naturalSolidForNatural,
             boolean naturalSolidForDecoration,
@@ -142,6 +156,8 @@ public final class RCStructureVoxelGrid1_12 {
         this.sizeY = sizeY;
         this.sizeZ = sizeZ;
         this.palette = palette;
+        this.paletteDecayExp = paletteDecayExp;
+        this.ruins = ruins;
         this.hasEmissive = hasEmissive;
         this.naturalSolidForNatural = naturalSolidForNatural;
         this.naturalSolidForDecoration = naturalSolidForDecoration;
@@ -403,6 +419,26 @@ public final class RCStructureVoxelGrid1_12 {
         return this.shortMips[m][idx] & 0xFFFF;
     }
 
+    int mipSX(int mip) {
+        return this.mipSX[mip];
+    }
+
+    int mipSY(int mip) {
+        return this.mipSY[mip];
+    }
+
+    int mipSZ(int mip) {
+        return this.mipSZ[mip];
+    }
+
+    byte[] mipBytes(int mip) {
+        return this.byteMips != null ? this.byteMips[mip] : null;
+    }
+
+    short[] mipShorts(int mip) {
+        return this.shortMips != null ? this.shortMips[mip] : null;
+    }
+
     /**
      * Builds an immutable {@link RCStructureVoxelGrid1_12} from a live Recurrent Complex {@code Structure} object
      * using reflection for natural/static generation mode.
@@ -516,10 +552,15 @@ public final class RCStructureVoxelGrid1_12 {
         PillarCol[] pillarArr = (pillarCols != null && !pillarCols.isEmpty())
                 ? dedupePillars(pillarCols, sx, sz)
                 : PillarCol.EMPTY;
+        RuinRule[] ruinArr = rules.ruins.isEmpty()
+                ? RuinRule.EMPTY
+                : rules.ruins.toArray(new RuinRule[0]);
 
         return new RCStructureVoxelGrid1_12(
                 sx, sy, sz,
                 palBuilder.toPaletteArray(),
+                ruinArr.length > 0 ? palBuilder.toDecayExpArray() : null,
+                ruinArr,
                 palBuilder.hasEmissive,
                 rules.hasNaturalForNatural,
                 rules.hasNaturalForDecoration,
@@ -611,8 +652,29 @@ public final class RCStructureVoxelGrid1_12 {
         if (rh.transformerReplaceClass.isInstance(transformer)) {
             Object matcher = rh.trReplaceSourceMatcher.get(transformer);
             Object destListObj = rh.trReplaceDestination.get(transformer);
+            if (hasNonEmptyPresettedContents(destListObj, rh)) {
+                out.replaceRngCalls++;
+            }
             IBlockState bestDest = pickHeaviestWeightedBlockState(destListObj, rh);
             out.replaces.add(new ReplaceRule(matcher, bestDest));
+            return;
+        }
+
+        if (rh.transformerRuinsClass != null && rh.transformerRuinsClass.isInstance(transformer)) {
+            float minDecay = rh.trRuinsMinDecay.getFloat(transformer);
+            float maxDecay = rh.trRuinsMaxDecay.getFloat(transformer);
+            if (minDecay > 0.0f || maxDecay > 0.0f) {
+                EnumFacing dir = (EnumFacing) rh.trRuinsDecayDirection.get(transformer);
+                if (dir == null) {
+                    dir = EnumFacing.DOWN;
+                }
+                float chaos = rh.trRuinsDecayChaos.getFloat(transformer);
+                float density = rh.trRuinsDecayValueDensity.getFloat(transformer);
+                boolean gravity = rh.trRuinsGravity.getBoolean(transformer);
+                out.ruins.add(new RuinRule(
+                        dir.getXOffset(), dir.getYOffset(), dir.getZOffset(),
+                        minDecay, maxDecay, chaos, density, gravity, out.replaceRngCalls));
+            }
             return;
         }
 
@@ -745,6 +807,14 @@ public final class RCStructureVoxelGrid1_12 {
             //Unknown environment token: assume permissive (do not accidentally drop structures)
             return true;
         }
+    }
+
+    private static boolean hasNonEmptyPresettedContents(Object presettedList, ReflectionHandles rh) throws Exception {
+        if (presettedList == null) {
+            return false;
+        }
+        Object contentsObj = rh.presettedGetContents.invoke(presettedList);
+        return (contentsObj instanceof Collection) && !((Collection<?>) contentsObj).isEmpty();
     }
 
     private static IBlockState pickHeaviestWeightedBlockState(Object presettedList, ReflectionHandles rh) throws Exception {
@@ -962,6 +1032,31 @@ public final class RCStructureVoxelGrid1_12 {
         return null;
     }
 
+    public static final class RuinRule {
+        public static final RuinRule[] EMPTY = new RuinRule[0];
+        public final int dirX;
+        public final int dirY;
+        public final int dirZ;
+        public final float minDecay;
+        public final float maxDecay;
+        public final float decayChaos;
+        public final float decayValueDensity;
+        public final boolean gravity;
+        public final int priorReplaceRngCalls;
+
+        RuinRule(int dirX, int dirY, int dirZ, float minDecay, float maxDecay, float decayChaos, float decayValueDensity, boolean gravity, int priorReplaceRngCalls) {
+            this.dirX = dirX;
+            this.dirY = dirY;
+            this.dirZ = dirZ;
+            this.minDecay = minDecay;
+            this.maxDecay = maxDecay;
+            this.decayChaos = decayChaos;
+            this.decayValueDensity = decayValueDensity;
+            this.gravity = gravity;
+            this.priorReplaceRngCalls = priorReplaceRngCalls;
+        }
+    }
+
     public static final class PillarCol {
         public static final PillarCol[] EMPTY = new PillarCol[0];
         public final short lx;
@@ -1018,12 +1113,30 @@ public final class RCStructureVoxelGrid1_12 {
         final List<ReplaceRule> replaces = new ArrayList<>(4);
         final List<PropertyRule> properties = new ArrayList<>(2);
         final List<PillarRule> pillars = new ArrayList<>(2);
+        final List<RuinRule> ruins = new ArrayList<>(1);
         final List<Object> naturals = new ArrayList<>(2);
         final List<Object> naturalAirs = new ArrayList<>(2);
         final List<Object> negativeSpaces = new ArrayList<>(2);
+        int replaceRngCalls;
         boolean hasNaturalForNatural;
         boolean hasNaturalForDecoration;
         boolean hasNaturalAirForNatural;
+    }
+
+    private static float materialDecayExponent(Material mat) {
+        if (mat == Material.GLASS) {
+            return 0.1f;
+        }
+        if (mat == Material.CIRCUITS) {
+            return 0.2f;
+        }
+        if (mat == Material.WOOD || mat == Material.CLOTH) {
+            return 0.3f;
+        }
+        if (mat == Material.IRON || mat == Material.LAVA) {
+            return 2.0f;
+        }
+        return 1.0f;
     }
 
     private static final class PaletteBuilder {
@@ -1031,12 +1144,14 @@ public final class RCStructureVoxelGrid1_12 {
         private final FExtendedStateRegistryData extData;
         private final Map<Integer, Integer> stateToCode = new HashMap<>(64);
         private int[] palette = new int[32];
+        private float[] decayExp = new float[32];
         private int count = PALETTE_OFFSET; //0=UNCHANGED, 1=AIR, 2=NATURAL_SOLID, 3=NATURAL_AIR
         boolean hasEmissive;
 
         PaletteBuilder(FGameRegistry registry) {
             this.registry = registry;
             this.extData = registry.extendedStateRegistryData();
+            Arrays.fill(this.decayExp, 1.0f);
         }
 
         int codeFor(IBlockState rawState) {
@@ -1054,9 +1169,12 @@ public final class RCStructureVoxelGrid1_12 {
             }
             int code = this.count++;
             if (code >= this.palette.length) {
-                this.palette = Arrays.copyOf(this.palette, this.palette.length << 1);
+                int newLen = this.palette.length << 1;
+                this.palette = Arrays.copyOf(this.palette, newLen);
+                this.decayExp = Arrays.copyOf(this.decayExp, newLen);
             }
             this.palette[code] = fp2StateId;
+            this.decayExp[code] = materialDecayExponent(norm.getMaterial());
             this.stateToCode.put(fp2StateId, code);
             if (BlockLevelConstants.unpackLightEmission(this.extData.packedLightAttrs(fp2StateId)) > 0) {
                 this.hasEmissive = true;
@@ -1070,6 +1188,10 @@ public final class RCStructureVoxelGrid1_12 {
 
         int[] toPaletteArray() {
             return Arrays.copyOf(this.palette, this.count);
+        }
+
+        float[] toDecayExpArray() {
+            return Arrays.copyOf(this.decayExp, this.count);
         }
     }
 
@@ -1116,6 +1238,14 @@ public final class RCStructureVoxelGrid1_12 {
         final Class<?> transformerNegativeSpaceClass;
         final Field trNegSourceMatcher;
         final Field trNegDestMatcher;
+
+        final Class<?> transformerRuinsClass;
+        final Field trRuinsDecayDirection;
+        final Field trRuinsMinDecay;
+        final Field trRuinsMaxDecay;
+        final Field trRuinsDecayChaos;
+        final Field trRuinsDecayValueDensity;
+        final Field trRuinsGravity;
 
         final Method presettedGetContents;
         final Field wbsState;
@@ -1179,6 +1309,32 @@ public final class RCStructureVoxelGrid1_12 {
             this.transformerNegativeSpaceClass = Class.forName("ivorius.reccomplex.world.gen.feature.structure.generic.transformers.TransformerNegativeSpace", false, cl);
             this.trNegSourceMatcher = this.transformerNegativeSpaceClass.getField("sourceMatcher");
             this.trNegDestMatcher = this.transformerNegativeSpaceClass.getField("destMatcher");
+
+            Class<?> ruinsCls = null;
+            Field ruinsDir = null;
+            Field ruinsMin = null;
+            Field ruinsMax = null;
+            Field ruinsChaos = null;
+            Field ruinsDens = null;
+            Field ruinsGrav = null;
+            try {
+                ruinsCls = Class.forName("ivorius.reccomplex.world.gen.feature.structure.generic.transformers.TransformerRuins", false, cl);
+                ruinsDir = ruinsCls.getField("decayDirection");
+                ruinsMin = ruinsCls.getField("minDecay");
+                ruinsMax = ruinsCls.getField("maxDecay");
+                ruinsChaos = ruinsCls.getField("decayChaos");
+                ruinsDens = ruinsCls.getField("decayValueDensity");
+                ruinsGrav = ruinsCls.getField("gravity");
+            } catch (Throwable ignored) {
+                ruinsCls = null;
+            }
+            this.transformerRuinsClass = ruinsCls;
+            this.trRuinsDecayDirection = ruinsDir;
+            this.trRuinsMinDecay = ruinsMin;
+            this.trRuinsMaxDecay = ruinsMax;
+            this.trRuinsDecayChaos = ruinsChaos;
+            this.trRuinsDecayValueDensity = ruinsDens;
+            this.trRuinsGravity = ruinsGrav;
 
             Class<?> presettedCls = Class.forName("ivorius.reccomplex.utils.presets.PresettedObject", false, cl);
             this.presettedGetContents = presettedCls.getMethod("getContents");

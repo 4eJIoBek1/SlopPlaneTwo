@@ -256,8 +256,8 @@ public final class CQRWorldSnapshot1_12 {
                 if (filler == null) {
                     filler = ((ATBiome1_12) b).getFillerBlock();
                 }
-                this.biomeTopState[id] = resolveState(registry, top, this.defaultTopState);
-                this.biomeFillerState[id] = resolveState(registry, filler, this.defaultFillerState);
+                this.biomeTopState[id] = resolveSurfaceState(registry, top, this.defaultTopState);
+                this.biomeFillerState[id] = resolveSurfaceState(registry, filler, this.defaultFillerState);
             }
         }
 
@@ -710,6 +710,17 @@ public final class CQRWorldSnapshot1_12 {
             }
         }
         return maxR;
+    }
+
+    private static int resolveSurfaceState(FGameRegistry registry, IBlockState state, int fallback) {
+        if (state == null) {
+            return fallback;
+        }
+        if (state.getBlock() == Blocks.ICE) {
+            state = Blocks.PACKED_ICE.getDefaultState();
+        }
+        int id = registry.state2id(state);
+        return id > 0 ? id : fallback;
     }
 
     private static int resolveState(FGameRegistry registry, IBlockState state, int fallback) {

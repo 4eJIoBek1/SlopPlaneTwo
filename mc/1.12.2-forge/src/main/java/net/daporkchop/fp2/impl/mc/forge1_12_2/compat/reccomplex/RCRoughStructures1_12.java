@@ -63,6 +63,7 @@ public final class RCRoughStructures1_12 {
     private static final long POS_SEED = 1298319823120938102L;       //0x12048F0015F8B476L
     private static final long TRANSFORM_SEED = 1283901823092812394L; //0x11D155E7DBEC6A6AL
     private static final long PLACE_SEED = 1923419028309182309L;     //0x1AB15B6A60988765L
+    private static final long PREPARE_SEED = 0x2271F9C260FA4DDDL;
     private static final long DEC_CHUNK_SALT = 0x51A7E29C3B04F6D1L;
 
     private static final int TREE_EXCLUSION_PAD = 3;
@@ -71,31 +72,49 @@ public final class RCRoughStructures1_12 {
     private static final int MAX_DEC_PER_TYPE_PER_CHUNK = 8;
     private static final int DEC_STRUCTURE_TRIES = 5;
 
-    private static final int NAT_CACHE_SLOTS = 1024;
-    private static final int NAT_CACHE_MASK = NAT_CACHE_SLOTS - 1;
-    private static final int DEC_CACHE_SLOTS = 512;
-    private static final int DEC_CACHE_MASK = DEC_CACHE_SLOTS - 1;
+    //Conflict-free 2D spatial L1 per-chunk caches:
+    //  64x64 chunks (1024x1024 blocks) for natural, 32x32 chunks (512x512 blocks) for decoration.
+    private static final int NAT_CACHE_SIDE = 64;
+    private static final int NAT_CACHE_SIDE_MASK = NAT_CACHE_SIDE - 1;
+    private static final int NAT_CACHE_SLOTS = NAT_CACHE_SIDE * NAT_CACHE_SIDE;
+    private static final int DEC_CACHE_SIDE = 32;
+    private static final int DEC_CACHE_SIDE_MASK = DEC_CACHE_SIDE - 1;
+    private static final int DEC_CACHE_SLOTS = DEC_CACHE_SIDE * DEC_CACHE_SIDE;
+
+    //Precomputed LUTs for TransformerRuins material stability exponents (0.1, 0.2, 0.3) over d in [0, 1]
+    private static final int RUIN_POW_LUT_SIZE = 256;
+    private static final float[] RUIN_POW_01 = new float[RUIN_POW_LUT_SIZE + 1];
+    private static final float[] RUIN_POW_02 = new float[RUIN_POW_LUT_SIZE + 1];
+    private static final float[] RUIN_POW_03 = new float[RUIN_POW_LUT_SIZE + 1];
+
+    static {
+        for (int i = 0; i <= RUIN_POW_LUT_SIZE; i++) {
+            double d = (double) i / (double) RUIN_POW_LUT_SIZE;
+            RUIN_POW_01[i] = (float) Math.pow(d, 0.1d);
+            RUIN_POW_02[i] = (float) Math.pow(d, 0.2d);
+            RUIN_POW_03[i] = (float) Math.pow(d, 0.3d);
+        }
+    }
 
     private static final ResolvedStructure[] EMPTY_RESOLVED = new ResolvedStructure[0];
 
     private final RCWorldSnapshot1_12 snapshot;
     private final int exclusionSearchPad;
 
-    //Direct-mapped per-chunk caches
+    //2D spatial L1 per-chunk caches (backed by shared lock-free L2 caches in RCWorldSnapshot1_12)
     private int cachedSpawnX = Integer.MIN_VALUE;
     private int cachedSpawnZ = Integer.MIN_VALUE;
     private final long[] natCacheKeys = new long[NAT_CACHE_SLOTS];
-    private final boolean[] natCacheValid = new boolean[NAT_CACHE_SLOTS];
     private final ResolvedStructure[][] natCacheVals = new ResolvedStructure[NAT_CACHE_SLOTS][];
 
     private final long[] decCacheKeys = new long[DEC_CACHE_SLOTS];
-    private final boolean[] decCacheValid = new boolean[DEC_CACHE_SLOTS];
     private final ResolvedStructure[][] decCacheVals = new ResolvedStructure[DEC_CACHE_SLOTS][];
 
     //Reusable scratch buffers (zero per-chunk allocations in common empty-chunk case)
     private final Random chunkRand = new Random();
     private final Random auxRand = new Random();
     private final NaturalEntry[] pendingNatural = new NaturalEntry[64];
+    private final List<ResolvedStructure> pendingDecCandidates = new ArrayList<>(16);
     private final int[] surfSamples = new int[16];
     private final int[] hitSamples = new int[16];
     private final boolean[] placeAllowed;
@@ -141,10 +160,7 @@ public final class RCRoughStructures1_12 {
         return false;
     }
 
-    private boolean excludesDecorationAt(int wx, int wz, TreeExclusionPredicate externalExcl) {
-        if (externalExcl != null && externalExcl.isExcluded(wx, wz)) {
-            return true;
-        }
+    private boolean excludesDecorationByRC(int wx, int wz) {
         for (int i = 0, n = this.activeNatural.size(); i < n; i++) {
             ResolvedStructure s = this.activeNatural.get(i);
             if (wx >= s.exclMinX && wx <= s.exclMaxX && wz >= s.exclMinZ && wz <= s.exclMaxZ) {
@@ -180,7 +196,7 @@ public final class RCRoughStructures1_12 {
         if (spawnX != this.cachedSpawnX || spawnZ != this.cachedSpawnZ) {
             this.cachedSpawnX = spawnX;
             this.cachedSpawnZ = spawnZ;
-            Arrays.fill(this.natCacheValid, false);
+            Arrays.fill(this.natCacheVals, null);
         }
 
         int step = 1 << level;
@@ -190,25 +206,64 @@ public final class RCRoughStructures1_12 {
         int searchMinZ = tileMinZ - searchPad;
         int searchMaxZ = tileMaxZ + searchPad;
 
-        //When RC decorations are active at L0..L2, expand the search box for natural/static buildings so every
-        //  decoration tree overlapping this tile checks the exact same building exclusion set across adjacent tiles.
-        int decTrunkReach = (this.snapshot.hasAnyDecoration && level <= 2)
-                ? max(this.snapshot.maxDecHalfExtent + step, searchPad + (this.snapshot.maxDecHalfExtent >>> 1) + 2)
-                : 0;
-        int natSearchPad = max(searchPad, decTrunkReach);
-        int natSearchMinX = tileMinX - natSearchPad;
-        int natSearchMaxX = tileMaxX + natSearchPad;
-        int natSearchMinZ = tileMinZ - natSearchPad;
-        int natSearchMaxZ = tileMaxZ + natSearchPad;
+        //1. Collect candidate RC decorations FIRST (small radius, L0..L2 only).
+        //   When no RC decorations overlap this tile (the common case in BOP and non-forest biomes),
+        //   we avoid expanding the expensive Natural/Static chunk scan radius by decTrunkReach.
+        this.pendingDecCandidates.clear();
+        int natSearchMinX = searchMinX;
+        int natSearchMaxX = searchMaxX;
+        int natSearchMinZ = searchMinZ;
+        int natSearchMaxZ = searchMaxZ;
 
-        //1. StaticGeneration (fixed coords or repeating patterns; visible up to L5)
+        if (this.snapshot.hasAnyDecoration && level <= 2) {
+            int half = this.snapshot.maxDecHalfExtent;
+            int minCX = Math.floorDiv(searchMinX - 23 - half, 16);
+            int maxCX = Math.floorDiv(searchMaxX - 8 + half, 16);
+            int minCZ = Math.floorDiv(searchMinZ - 23 - half, 16);
+            int maxCZ = Math.floorDiv(searchMaxZ - 8 + half, 16);
+
+            for (int cx = minCX; cx <= maxCX; cx++) {
+                for (int cz = minCZ; cz <= maxCZ; cz++) {
+                    ResolvedStructure[] list = this.getOrEvalDecorationChunk(cx, cz, terrain);
+                    for (int i = 0; i < list.length; i++) {
+                        ResolvedStructure s = list[i];
+                        int rPad = this.renderPadXZ(s, level, step);
+                        boolean overlapsRender = s.maxX + rPad >= tileMinX && s.minX - rPad <= tileMaxX
+                                && s.maxZ + rPad >= tileMinZ && s.minZ - rPad <= tileMaxZ;
+                        boolean overlapsExcl = s.exclMaxX >= searchMinX && s.exclMinX <= searchMaxX
+                                && s.exclMaxZ >= searchMinZ && s.exclMinZ <= searchMaxZ;
+                        if (!overlapsRender && !overlapsExcl) {
+                            continue;
+                        }
+                        if (externalTreeExclusion != null && externalTreeExclusion.isExcluded(s.surfX, s.surfZ)) {
+                            continue;
+                        }
+                        this.pendingDecCandidates.add(s);
+                        if (s.surfX < natSearchMinX) {
+                            natSearchMinX = s.surfX;
+                        }
+                        if (s.surfX > natSearchMaxX) {
+                            natSearchMaxX = s.surfX;
+                        }
+                        if (s.surfZ < natSearchMinZ) {
+                            natSearchMinZ = s.surfZ;
+                        }
+                        if (s.surfZ > natSearchMaxZ) {
+                            natSearchMaxZ = s.surfZ;
+                        }
+                    }
+                }
+            }
+        }
+
+        //2. StaticGeneration (fixed coords or repeating patterns; visible up to L5)
         if (this.snapshot.hasAnyStatic) {
             this.collectStatic(natSearchMinX, natSearchMaxX, natSearchMinZ, natSearchMaxZ,
                     searchMinX, searchMaxX, searchMinZ, searchMaxZ,
                     tileMinX, tileMaxX, tileMinZ, tileMaxZ, level, step, spawnX, spawnZ, terrain);
         }
 
-        //2. NaturalGeneration (surface, floating, underwater, half-buried; visible up to L4)
+        //3. NaturalGeneration (surface, floating, underwater, half-buried; visible up to L4)
         if (this.snapshot.hasAnyNatural && level <= 4) {
             int minSize = (level <= 2) ? 1 : (level == 3 ? 8 : 24);
             int half = this.snapshot.maxNaturalHalfExtent + TREE_EXCLUSION_PAD;
@@ -244,38 +299,20 @@ public final class RCRoughStructures1_12 {
             }
         }
 
-        //3. VanillaDecorationGeneration / RCBiomeDecorator (big trees, giant mushrooms, cacti, desert wells; L0..L2)
-        if (this.snapshot.hasAnyDecoration && level <= 2) {
-            int half = this.snapshot.maxDecHalfExtent;
-            int minCX = Math.floorDiv(searchMinX - 23 - half, 16);
-            int maxCX = Math.floorDiv(searchMaxX - 8 + half, 16);
-            int minCZ = Math.floorDiv(searchMinZ - 23 - half, 16);
-            int maxCZ = Math.floorDiv(searchMaxZ - 8 + half, 16);
-
-            for (int cx = minCX; cx <= maxCX; cx++) {
-                for (int cz = minCZ; cz <= maxCZ; cz++) {
-                    ResolvedStructure[] list = this.getOrEvalDecorationChunk(cx, cz, terrain);
-                    for (int i = 0; i < list.length; i++) {
-                        ResolvedStructure s = list[i];
-                        int rPad = this.renderPadXZ(s, level, step);
-                        boolean overlapsRender = s.maxX + rPad >= tileMinX && s.minX - rPad <= tileMaxX
-                                && s.maxZ + rPad >= tileMinZ && s.minZ - rPad <= tileMaxZ;
-                        boolean overlapsExcl = s.exclMaxX >= searchMinX && s.exclMinX <= searchMaxX
-                                && s.exclMaxZ >= searchMinZ && s.exclMinZ <= searchMaxZ;
-                        if (!overlapsRender && !overlapsExcl) {
-                            continue;
-                        }
-                        if (this.excludesDecorationAt(s.surfX, s.surfZ, externalTreeExclusion)) {
-                            continue;
-                        }
-                        if (overlapsExcl) {
-                            this.activeAll.add(s);
-                        }
-                        if (overlapsRender) {
-                            this.addRenderable(s, level, step);
-                        }
-                    }
-                }
+        //4. Accept candidate RC decorations that do not overlap any active RC natural/static building
+        for (int i = 0, n = this.pendingDecCandidates.size(); i < n; i++) {
+            ResolvedStructure s = this.pendingDecCandidates.get(i);
+            if (this.excludesDecorationByRC(s.surfX, s.surfZ)) {
+                continue;
+            }
+            if (s.exclMaxX >= searchMinX && s.exclMinX <= searchMaxX
+                    && s.exclMaxZ >= searchMinZ && s.exclMinZ <= searchMaxZ) {
+                this.activeAll.add(s);
+            }
+            int rPad = this.renderPadXZ(s, level, step);
+            if (s.maxX + rPad >= tileMinX && s.minX - rPad <= tileMaxX
+                    && s.maxZ + rPad >= tileMinZ && s.minZ - rPad <= tileMaxZ) {
+                this.addRenderable(s, level, step);
             }
         }
     }
@@ -488,14 +525,21 @@ public final class RCRoughStructures1_12 {
 
     private ResolvedStructure[] getOrEvalNaturalChunk(int cx, int cz, int spawnX, int spawnZ, CQRTerrainAccess1_12 terrain) {
         long key = (((long) cx) << 32) | (cz & 0xFFFFFFFFL);
-        int slot = hashSlot(key, NAT_CACHE_MASK);
-        if (this.natCacheValid[slot] && this.natCacheKeys[slot] == key) {
-            return this.natCacheVals[slot];
+        int slot = (cx & NAT_CACHE_SIDE_MASK) | ((cz & NAT_CACHE_SIDE_MASK) << 6);
+        ResolvedStructure[] cached = this.natCacheVals[slot];
+        if (cached != null && this.natCacheKeys[slot] == key) {
+            return cached;
+        }
+        ResolvedStructure[] shared = this.snapshot.getSharedNatural(cx, cz, key, spawnX, spawnZ);
+        if (shared != null) {
+            this.natCacheKeys[slot] = key;
+            this.natCacheVals[slot] = shared;
+            return shared;
         }
         ResolvedStructure[] result = this.evalNaturalChunk(cx, cz, spawnX, spawnZ, terrain);
         this.natCacheKeys[slot] = key;
-        this.natCacheValid[slot] = true;
         this.natCacheVals[slot] = result;
+        this.snapshot.putSharedNatural(cx, cz, key, spawnX, spawnZ, result);
         return result;
     }
 
@@ -536,9 +580,12 @@ public final class RCRoughStructures1_12 {
             biome00 = biomeGen;
         }
 
-        int dcx = (spawnX >> 4) - cx;
-        int dcz = (spawnZ >> 4) - cz;
-        float distToSpawn = (float) Math.sqrt((double) (dcx * dcx + dcz * dcz));
+        float distToSpawn = 0.0f;
+        if (selector.usesDistanceMultiplier) {
+            int dcx = (spawnX >> 4) - cx;
+            int dcz = (spawnZ >> 4) - cz;
+            distToSpawn = (float) Math.sqrt((double) (dcx * dcx + dcz * dcz));
+        }
 
         //Exact replay of MixingStructureSelector.generatedStructures(...)
         int pendingCount = 0;
@@ -617,14 +664,21 @@ public final class RCRoughStructures1_12 {
 
     private ResolvedStructure[] getOrEvalDecorationChunk(int cx, int cz, CQRTerrainAccess1_12 terrain) {
         long key = (((long) cx) << 32) | (cz & 0xFFFFFFFFL);
-        int slot = hashSlot(key, DEC_CACHE_MASK);
-        if (this.decCacheValid[slot] && this.decCacheKeys[slot] == key) {
-            return this.decCacheVals[slot];
+        int slot = (cx & DEC_CACHE_SIDE_MASK) | ((cz & DEC_CACHE_SIDE_MASK) << 5);
+        ResolvedStructure[] cached = this.decCacheVals[slot];
+        if (cached != null && this.decCacheKeys[slot] == key) {
+            return cached;
+        }
+        ResolvedStructure[] shared = this.snapshot.getSharedDecoration(cx, cz, key);
+        if (shared != null) {
+            this.decCacheKeys[slot] = key;
+            this.decCacheVals[slot] = shared;
+            return shared;
         }
         ResolvedStructure[] result = this.evalDecorationChunk(cx, cz, terrain);
         this.decCacheKeys[slot] = key;
-        this.decCacheValid[slot] = true;
         this.decCacheVals[slot] = result;
+        this.snapshot.putSharedDecoration(cx, cz, key, result);
         return result;
     }
 
@@ -770,46 +824,8 @@ public final class RCRoughStructures1_12 {
             return null;
         }
 
-        //Sample terrain surface across footprint (3x3 grid for medium/large structures, 5 points for small)
-        int sampleCount = 0;
-        int minSurfY = Integer.MAX_VALUE;
-        int maxSurfY = Integer.MIN_VALUE;
-        int waterCols = 0;
-
-        if (!placer.isFloating) {
-            int gridN = (max(rotSX, rotSZ) <= 5) ? 2 : 3;
-            for (int ix = 0; ix < gridN; ix++) {
-                int wx = (gridN == 1) ? surfX : (minX + ((rotSX - 1) * ix) / (gridN - 1));
-                for (int iz = 0; iz < gridN; iz++) {
-                    int wz = (gridN == 1) ? surfZ : (minZ + ((rotSZ - 1) * iz) / (gridN - 1));
-                    double sf = terrain.sampleExactSurfaceY(wx, wz);
-                    if (sf <= -500.0d) {
-                        continue;
-                    }
-                    int sy = (int) Math.floor(sf);
-                    this.surfSamples[sampleCount++] = sy;
-                    if (sy < minSurfY) {
-                        minSurfY = sy;
-                    }
-                    if (sy > maxSurfY) {
-                        maxSurfY = sy;
-                    }
-                    if (snap.hasWater && sy < waterTop) {
-                        waterCols++;
-                    }
-                }
-            }
-            if (sampleCount == 0) {
-                return null;
-            }
-        } else {
-            double sf = terrain.sampleExactSurfaceY(surfX, surfZ);
-            minSurfY = maxSurfY = sf > -500.0d ? (int) Math.floor(sf) : seaLevel;
-            this.surfSamples[0] = minSurfY;
-            sampleCount = 1;
-        }
-
-        //Decoration trees/mushrooms require dry ground and non-cliff slope near the trunk (TransformerEnsureBlocks)
+        //Decoration trees/mushrooms: reject dry/minTreeY/cliff early (1..5 surface samples) BEFORE the 3x3 footprint grid
+        int cachedCenterSy = Integer.MIN_VALUE;
         if (checkTreeSlope) {
             double centerSf = terrain.sampleExactSurfaceY(surfX, surfZ);
             if (centerSf <= -500.0d) {
@@ -819,6 +835,7 @@ public final class RCRoughStructures1_12 {
             if ((snap.hasWater && centerSy < seaLevel - 1) || centerSy < minTreeY) {
                 return null;
             }
+            cachedCenterSy = centerSy;
             //Check 4 points 2 blocks around trunk center so trees don't spawn perched on sheer cliffs
             int trunkMin = centerSy;
             int trunkMax = centerSy;
@@ -840,6 +857,56 @@ public final class RCRoughStructures1_12 {
             if (trunkMax - trunkMin > 4) {
                 return null;
             }
+        }
+
+        //Sample terrain surface across footprint (3x3 grid for medium/large structures, 2x2 for small)
+        int sampleCount = 0;
+        int minSurfY = Integer.MAX_VALUE;
+        int maxSurfY = Integer.MIN_VALUE;
+        int waterCols = 0;
+
+        if (!placer.isFloating) {
+            int gridN = (max(rotSX, rotSZ) <= 5) ? 2 : 3;
+            for (int ix = 0; ix < gridN; ix++) {
+                int wx = (gridN == 1) ? surfX : (minX + ((rotSX - 1) * ix) / (gridN - 1));
+                for (int iz = 0; iz < gridN; iz++) {
+                    int wz = (gridN == 1) ? surfZ : (minZ + ((rotSZ - 1) * iz) / (gridN - 1));
+                    int sy;
+                    if (cachedCenterSy != Integer.MIN_VALUE && wx == surfX && wz == surfZ) {
+                        sy = cachedCenterSy;
+                    } else {
+                        double sf = terrain.sampleExactSurfaceY(wx, wz);
+                        if (sf <= -500.0d) {
+                            continue;
+                        }
+                        sy = (int) Math.floor(sf);
+                    }
+                    this.surfSamples[sampleCount++] = sy;
+                    if (sy < minSurfY) {
+                        minSurfY = sy;
+                    }
+                    if (sy > maxSurfY) {
+                        maxSurfY = sy;
+                    }
+                    if (snap.hasWater && sy < waterTop) {
+                        waterCols++;
+                    }
+                }
+            }
+            if (sampleCount == 0) {
+                return null;
+            }
+        } else {
+            int sy;
+            if (cachedCenterSy != Integer.MIN_VALUE) {
+                sy = cachedCenterSy;
+            } else {
+                double sf = terrain.sampleExactSurfaceY(surfX, surfZ);
+                sy = sf > -500.0d ? (int) Math.floor(sf) : seaLevel;
+            }
+            minSurfY = maxSurfY = sy;
+            this.surfSamples[0] = minSurfY;
+            sampleCount = 1;
         }
 
         //FactorMatch water checks (surface.rcgp rejects water; liquid_surface requires water)
@@ -891,9 +958,13 @@ public final class RCRoughStructures1_12 {
             exclMaxZ = maxZ + TREE_EXCLUSION_PAD;
         }
 
+        RuinField[] ruinFields = (grid.ruins.length > 0)
+                ? buildRuinFields(grid, rotSX, rotSY, rotSZ, seed)
+                : null;
+
         boolean floating = placer.isFloating || (baseY > maxSurfY + 4);
         return new ResolvedStructure(
-                spec, grid,
+                spec, grid, ruinFields,
                 surfX, surfZ,
                 minX, baseY, minZ,
                 maxX, baseY + rotSY - 1, maxZ,
@@ -1286,6 +1357,12 @@ public final class RCRoughStructures1_12 {
         if (dxMin <= dxMax && dzMin <= dzMax) {
             int[] pal = grid.palette;
             int mip = min(level, grid.maxMip);
+            byte[] mipBytes = grid.mipBytes(mip);
+            short[] mipShorts = grid.mipShorts(mip);
+            int mipSX = grid.mipSX(mip);
+            int mipSY = grid.mipSY(mip);
+            int mipSZ = grid.mipSZ(mip);
+            int gridSY = grid.sizeY;
             boolean allowCarve = !inst.isDecoration && level <= 2;
             boolean natSolidActive = inst.naturalSolidActive;
             boolean natAirActive = inst.naturalAirActive && allowCarve;
@@ -1293,6 +1370,8 @@ public final class RCRoughStructures1_12 {
             int stoneCutY = this.snapshot.seaLevel - 3;
             int stoneState = this.snapshot.stoneState;
             int obsidianState = this.snapshot.obsidianState;
+            RuinField[] ruinFields = inst.ruinFields;
+            float[] palDecayExp = ruinFields != null ? grid.paletteDecayExp : null;
 
             int dyMin = max(0, (inst.minY - baseY) >> level);
             int dyMax = min(size - 1, (inst.maxY - baseY) >> level);
@@ -1321,7 +1400,7 @@ public final class RCRoughStructures1_12 {
                     //1. Natural hillside foundation skirt below lowest VOXEL_NATURAL_SOLID in this column
                     if (natSolidActive && surfaceYGrid != null) {
                         int natBaseLy = grid.naturalBaseY[lx * grid.sizeZ + lz];
-                        if (natBaseLy < grid.sizeY) {
+                        if (natBaseLy < gridSY) {
                             int baseWorldY = inst.minY + natBaseLy;
                             double surf = surfaceYGrid[colIdx];
                             if (surf > -500.0d) {
@@ -1344,38 +1423,74 @@ public final class RCRoughStructures1_12 {
                         }
                     }
 
-                    //2. Main 3D voxel grid
+                    //2. Main 3D voxel grid (hoisted mip XZ coordinates)
                     if (dyMin <= dyMax) {
+                        int mx = lx >> mip;
+                        if (mx >= mipSX) {
+                            mx = mipSX - 1;
+                        }
+                        int mz = lz >> mip;
+                        if (mz >= mipSZ) {
+                            mz = mipSZ - 1;
+                        }
+                        int mxBase = mx * mipSY;
+                        int dxBase = dx * size;
+
                         for (int dy = dyMin; dy <= dyMax; dy++) {
                             int wy = baseY + (dy << level);
                             int ly = wy - inst.minY;
-                            if (ly < 0 || ly >= grid.sizeY) {
+                            if (ly < 0 || ly >= gridSY) {
                                 continue;
                             }
-                            int code = grid.sampleCode(lx, ly, lz, mip);
+                            int my = ly >> mip;
+                            if (my >= mipSY) {
+                                my = mipSY - 1;
+                            }
+                            int mIdx = (mxBase + my) * mipSZ + mz;
+                            int code = (mipBytes != null) ? (mipBytes[mIdx] & 0xFF) : (mipShorts[mIdx] & 0xFFFF);
                             if (code == RCStructureVoxelGrid1_12.VOXEL_UNCHANGED) {
                                 continue;
                             }
-                            int idx = (dx * size + dy) * size + dz;
                             if (code >= RCStructureVoxelGrid1_12.PALETTE_OFFSET) {
+                                if (ruinFields != null && isRuinedAt(ruinFields, lx, ly, lz, palDecayExp[code])) {
+                                    continue;
+                                }
+                                int idx = (dxBase + dy) * size + dz;
                                 densityMap[idx] = max(densityMap[idx], solidD);
                                 stateOverride[idx] = pal[code];
                             } else if (code == RCStructureVoxelGrid1_12.VOXEL_NATURAL_SOLID) {
                                 if (natSolidActive) {
                                     int aboveLy = ly + step;
-                                    int aboveCode = (aboveLy < grid.sizeY) ? grid.sampleCode(lx, aboveLy, lz, mip) : RCStructureVoxelGrid1_12.VOXEL_UNCHANGED;
+                                    int aboveCode;
+                                    if (aboveLy < gridSY) {
+                                        int aMy = aboveLy >> mip;
+                                        if (aMy >= mipSY) {
+                                            aMy = mipSY - 1;
+                                        }
+                                        int aIdx = (mxBase + aMy) * mipSZ + mz;
+                                        aboveCode = (mipBytes != null) ? (mipBytes[aIdx] & 0xFF) : (mipShorts[aIdx] & 0xFFFF);
+                                    } else {
+                                        aboveCode = RCStructureVoxelGrid1_12.VOXEL_UNCHANGED;
+                                    }
+                                    if (aboveCode >= RCStructureVoxelGrid1_12.PALETTE_OFFSET
+                                            && ruinFields != null && isRuinedAt(ruinFields, lx, aboveLy, lz, palDecayExp[aboveCode])) {
+                                        aboveCode = RCStructureVoxelGrid1_12.VOXEL_UNCHANGED;
+                                    }
                                     boolean covered = aboveCode >= RCStructureVoxelGrid1_12.PALETTE_OFFSET || aboveCode == RCStructureVoxelGrid1_12.VOXEL_NATURAL_SOLID;
                                     int st = isEnd ? obsidianState : (wy < stoneCutY ? stoneState : (covered ? fillerState : topState));
+                                    int idx = (dxBase + dy) * size + dz;
                                     densityMap[idx] = max(densityMap[idx], solidD);
                                     stateOverride[idx] = st;
                                 }
                             } else if (code == RCStructureVoxelGrid1_12.VOXEL_AIR) {
                                 if (allowCarve) {
+                                    int idx = (dxBase + dy) * size + dz;
                                     densityMap[idx] = min(densityMap[idx], -1.0d);
                                     stateOverride[idx] = 0;
                                 }
                             } else if (code == RCStructureVoxelGrid1_12.VOXEL_NATURAL_AIR) {
                                 if (natAirActive) {
+                                    int idx = (dxBase + dy) * size + dz;
                                     densityMap[idx] = min(densityMap[idx], -1.0d);
                                     stateOverride[idx] = 0;
                                 }
@@ -1440,6 +1555,383 @@ public final class RCRoughStructures1_12 {
         }
     }
 
+    // ==================== LOW-CPU TRANSFORMERRUINS DECAY FIELD ====================
+
+    private static RuinField[] buildRuinFields(RCStructureVoxelGrid1_12 grid, int rotSX, int rotSY, int rotSZ, long seed) {
+        RCStructureVoxelGrid1_12.RuinRule[] rules = grid.ruins;
+        Random prepRand = new Random(seed ^ PREPARE_SEED);
+        RuinField[] out = new RuinField[rules.length];
+        int consumedReplaces = 0;
+        for (int i = 0; i < rules.length; i++) {
+            RCStructureVoxelGrid1_12.RuinRule r = rules[i];
+            while (consumedReplaces < r.priorReplaceRngCalls) {
+                prepRand.nextDouble();
+                consumedReplaces++;
+            }
+            out[i] = RuinField.create(r, grid.sizeX, grid.sizeY, grid.sizeZ, rotSX, rotSY, rotSZ, prepRand);
+        }
+        return out;
+    }
+
+    private static boolean isRuinedAt(RuinField[] fields, int lx, int ly, int lz, float decayExp) {
+        for (int i = 0; i < fields.length; i++) {
+            if (fields[i].isRuined(lx, ly, lz, decayExp)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static float fastDecayPow(float rawDecay, float decayExp) {
+        if (decayExp == 1.0f) {
+            return rawDecay;
+        }
+        if (decayExp == 2.0f) {
+            return rawDecay * rawDecay;
+        }
+        //x^0.1..0.3 has infinite slope at 0, so a uniform LUT snaps small positive rawDecay (< 1/512) to 0.0
+        //  (causing up to ~0.53 decay error on glass/wood in lightly ruined structures). Evaluate exact pow near 0
+        //  and linearly interpolate the LUT for rawDecay >= 0.01f.
+        if (rawDecay < 0.01f) {
+            return (float) Math.pow(rawDecay, decayExp);
+        }
+        float[] lut;
+        if (decayExp == 0.3f) {
+            lut = RUIN_POW_03;
+        } else if (decayExp == 0.2f) {
+            lut = RUIN_POW_02;
+        } else if (decayExp == 0.1f) {
+            lut = RUIN_POW_01;
+        } else {
+            return (float) Math.pow(rawDecay, decayExp);
+        }
+        float f = rawDecay * RUIN_POW_LUT_SIZE;
+        int idx = (int) f;
+        if (idx >= RUIN_POW_LUT_SIZE) {
+            return lut[RUIN_POW_LUT_SIZE];
+        }
+        float frac = f - idx;
+        float lo = lut[idx];
+        return lo + frac * (lut[idx + 1] - lo);
+    }
+
+    /**
+     * Compact, immutable coarse-grid approximation of Recurrent Complex's {@code TransformerRuins} decay field.
+     * Built once per spawned ruins structure using exact {@code StructurePrepareContext} RNG and cached across all tiles/threads.
+     */
+    private static final class RuinField {
+        private static final int MAX_SURF_PIVOTS = 256;
+        private static final int MAX_VOL_PIVOTS = 512;
+
+        final int dirX;
+        final int dirY;
+        final int dirZ;
+        final float invSXPlus1;
+        final float invSYPlus1;
+        final float invSZPlus1;
+        final boolean gravity;
+        final float baseDecay;
+
+        //Axis projection for 2D surfaceField: 0=X-normal (Y,Z), 1=Y-normal (X,Z), 2=Z-normal (X,Y)
+        final int surfAxis;
+        final int surfShift;
+        final int surfGA;
+        final int surfGB;
+        final float[] surfGrid; //null if no surface pivots
+
+        final int volShift;
+        final int volGX;
+        final int volGY;
+        final int volGZ;
+        final float[] volGrid;  //null if no volume pivots
+
+        private RuinField(
+                int dirX, int dirY, int dirZ,
+                int sizeX, int sizeY, int sizeZ,
+                boolean gravity, float baseDecay,
+                int surfAxis, int surfShift, int surfGA, int surfGB, float[] surfGrid,
+                int volShift, int volGX, int volGY, int volGZ, float[] volGrid) {
+            this.dirX = dirX;
+            this.dirY = dirY;
+            this.dirZ = dirZ;
+            this.invSXPlus1 = 1.0f / (float) (sizeX + 1);
+            this.invSYPlus1 = 1.0f / (float) (sizeY + 1);
+            this.invSZPlus1 = 1.0f / (float) (sizeZ + 1);
+            this.gravity = gravity;
+            this.baseDecay = baseDecay;
+            this.surfAxis = surfAxis;
+            this.surfShift = surfShift;
+            this.surfGA = surfGA;
+            this.surfGB = surfGB;
+            this.surfGrid = surfGrid;
+            this.volShift = volShift;
+            this.volGX = volGX;
+            this.volGY = volGY;
+            this.volGZ = volGZ;
+            this.volGrid = volGrid;
+        }
+
+        static RuinField create(
+                RCStructureVoxelGrid1_12.RuinRule rule,
+                int sizeX, int sizeY, int sizeZ,
+                int rotSX, int rotSY, int rotSZ,
+                Random prepRand) {
+            double decayChaos = (prepRand.nextDouble() * 0.5d + 0.5d) * (double) rule.decayChaos;
+            float baseDecay = (float) (prepRand.nextDouble() * (double) (rule.maxDecay - rule.minDecay) + (double) rule.minDecay);
+
+            //Surface field dimensions match BlockAreas.side(sourceArea, decayDirection).areaSize()
+            int surfAxis;
+            int surfSX;
+            int surfSY;
+            int surfSZ;
+            if (rule.dirY != 0) {
+                surfAxis = 1;
+                surfSX = rotSX;
+                surfSY = 1;
+                surfSZ = rotSZ;
+            } else if (rule.dirZ != 0) {
+                surfAxis = 2;
+                surfSX = rotSX;
+                surfSY = rotSY;
+                surfSZ = 1;
+            } else {
+                surfAxis = 0;
+                surfSX = 1;
+                surfSY = rotSY;
+                surfSZ = rotSZ;
+            }
+
+            int surfaceValues = (int) Math.floor((double) ((float) (surfSX * surfSY * surfSZ) * rule.decayValueDensity) + 0.5d);
+            float[] surfGrid = null;
+            int surfShift = 1;
+            int surfGA = 0;
+            int surfGB = 0;
+            if (surfaceValues > 0) {
+                int step = max(1, (surfaceValues + MAX_SURF_PIVOTS - 1) / MAX_SURF_PIVOTS);
+                int cap = (surfaceValues + step - 1) / step;
+                int[] pA = new int[cap];
+                int[] pB = new int[cap];
+                float[] pVal = new float[cap];
+                int kept = 0;
+                for (int i = 0; i < surfaceValues; i++) {
+                    double val = (prepRand.nextDouble() - prepRand.nextDouble()) * decayChaos * 1.5d;
+                    int rx = prepRand.nextInt(surfSX);
+                    int ry = prepRand.nextInt(surfSY);
+                    int rz = prepRand.nextInt(surfSZ);
+                    if (i % step == 0 && kept < cap) {
+                        if (surfAxis == 1) {
+                            pA[kept] = rx;
+                            pB[kept] = rz;
+                        } else if (surfAxis == 2) {
+                            pA[kept] = rx;
+                            pB[kept] = ry;
+                        } else {
+                            pA[kept] = ry;
+                            pB[kept] = rz;
+                        }
+                        pVal[kept] = (float) val;
+                        kept++;
+                    }
+                }
+                int dimA = (surfAxis == 0) ? sizeY : sizeX;
+                int dimB = (surfAxis == 2) ? sizeY : sizeZ;
+                int surfMaxA = (surfAxis == 0) ? surfSY : surfSX;
+                int surfMaxB = (surfAxis == 2) ? surfSY : surfSZ;
+                surfShift = (max(dimA, dimB) > 64) ? 2 : 1;
+                int sStep = 1 << surfShift;
+                surfGA = (dimA + sStep - 1) >>> surfShift;
+                surfGB = (dimB + sStep - 1) >>> surfShift;
+                surfGrid = new float[surfGA * surfGB];
+                for (int ia = 0; ia < surfGA; ia++) {
+                    int ca = (ia << surfShift) + (sStep >>> 1);
+                    if (ca >= dimA) {
+                        ca = dimA - 1;
+                    }
+                    int qa = min(ca, surfMaxA);
+                    int rowOff = ia * surfGB;
+                    for (int ib = 0; ib < surfGB; ib++) {
+                        int cb = (ib << surfShift) + (sStep >>> 1);
+                        if (cb >= dimB) {
+                            cb = dimB - 1;
+                        }
+                        int qb = min(cb, surfMaxB);
+                        surfGrid[rowOff + ib] = evalBlurred2D(qa, qb, pA, pB, pVal, kept);
+                    }
+                }
+            }
+
+            int volumeValues = (int) Math.floor((double) ((float) (rotSX * rotSY * rotSZ) * rule.decayValueDensity) * 0.25d + 0.5d);
+            float[] volGrid = null;
+            int volShift = 2;
+            int volGX = 0;
+            int volGY = 0;
+            int volGZ = 0;
+            if (volumeValues > 0) {
+                int step = max(1, (volumeValues + MAX_VOL_PIVOTS - 1) / MAX_VOL_PIVOTS);
+                int cap = (volumeValues + step - 1) / step;
+                int[] pX = new int[cap];
+                int[] pY = new int[cap];
+                int[] pZ = new int[cap];
+                float[] pVal = new float[cap];
+                int kept = 0;
+                for (int i = 0; i < volumeValues; i++) {
+                    double val = (prepRand.nextDouble() - prepRand.nextDouble()) * decayChaos * 0.5d;
+                    int rx = prepRand.nextInt(rotSX);
+                    int ry = prepRand.nextInt(rotSY);
+                    int rz = prepRand.nextInt(rotSZ);
+                    if (i % step == 0 && kept < cap) {
+                        pX[kept] = rx;
+                        pY[kept] = ry;
+                        pZ[kept] = rz;
+                        pVal[kept] = (float) val;
+                        kept++;
+                    }
+                }
+                int maxD = max(sizeX, max(sizeY, sizeZ));
+                volShift = (volumeValues > 128 || maxD > 64) ? 3 : 2;
+                int vStep = 1 << volShift;
+                volGX = (sizeX + vStep - 1) >>> volShift;
+                volGY = (sizeY + vStep - 1) >>> volShift;
+                volGZ = (sizeZ + vStep - 1) >>> volShift;
+                volGrid = new float[volGX * volGY * volGZ];
+                for (int ix = 0; ix < volGX; ix++) {
+                    int cx = (ix << volShift) + (vStep >>> 1);
+                    if (cx >= sizeX) {
+                        cx = sizeX - 1;
+                    }
+                    int xOff = ix * volGY;
+                    for (int iy = 0; iy < volGY; iy++) {
+                        int cy = (iy << volShift) + (vStep >>> 1);
+                        if (cy >= sizeY) {
+                            cy = sizeY - 1;
+                        }
+                        int xyOff = (xOff + iy) * volGZ;
+                        for (int iz = 0; iz < volGZ; iz++) {
+                            int cz = (iz << volShift) + (vStep >>> 1);
+                            if (cz >= sizeZ) {
+                                cz = sizeZ - 1;
+                            }
+                            volGrid[xyOff + iz] = evalBlurred3D(cx, cy, cz, pX, pY, pZ, pVal, kept);
+                        }
+                    }
+                }
+            }
+
+            return new RuinField(
+                    rule.dirX, rule.dirY, rule.dirZ,
+                    sizeX, sizeY, sizeZ,
+                    rule.gravity, baseDecay,
+                    surfAxis, surfShift, surfGA, surfGB, surfGrid,
+                    volShift, volGX, volGY, volGZ, volGrid);
+        }
+
+        private static float evalBlurred2D(int a, int b, int[] pA, int[] pB, float[] pVal, int count) {
+            double total = 0.0d;
+            double weighted = 0.0d;
+            for (int i = 0; i < count; i++) {
+                double da = a - pA[i];
+                double db = b - pB[i];
+                //Include constant normal offset 1.0 matching TransformerRuins min(pos.axis, 1) for y >= 1
+                double d2 = da * da + db * db + 1.0d;
+                double d4 = d2 * d2;
+                double d8 = d4 * d4;
+                if (d8 <= 1.0e-4d) {
+                    return pVal[i];
+                }
+                double inv = 1.0d / d8;
+                total += inv;
+                weighted += pVal[i] * inv;
+            }
+            return total > 0.0d ? (float) (weighted / total) : 0.0f;
+        }
+
+        private static float evalBlurred3D(int x, int y, int z, int[] pX, int[] pY, int[] pZ, float[] pVal, int count) {
+            double total = 0.0d;
+            double weighted = 0.0d;
+            for (int i = 0; i < count; i++) {
+                double dx = x - pX[i];
+                double dy = y - pY[i];
+                double dz = z - pZ[i];
+                double d2 = dx * dx + dy * dy + dz * dz;
+                double d4 = d2 * d2;
+                double d8 = d4 * d4;
+                if (d8 <= 1.0e-4d) {
+                    return pVal[i];
+                }
+                double inv = 1.0d / d8;
+                total += inv;
+                weighted += pVal[i] * inv;
+            }
+            return total > 0.0d ? (float) (weighted / total) : 0.0f;
+        }
+
+        boolean isRuined(int lx, int ly, int lz, float decayExp) {
+            float rawDecay = this.baseDecay;
+            if (this.surfGrid != null) {
+                int a;
+                int b;
+                if (this.surfAxis == 1) {
+                    a = lx;
+                    b = lz;
+                } else if (this.surfAxis == 2) {
+                    a = lx;
+                    b = ly;
+                } else {
+                    a = ly;
+                    b = lz;
+                }
+                int ia = a >>> this.surfShift;
+                if (ia >= this.surfGA) {
+                    ia = this.surfGA - 1;
+                }
+                int ib = b >>> this.surfShift;
+                if (ib >= this.surfGB) {
+                    ib = this.surfGB - 1;
+                }
+                rawDecay += this.surfGrid[ia * this.surfGB + ib];
+            }
+            if (this.volGrid != null) {
+                int ix = lx >>> this.volShift;
+                if (ix >= this.volGX) {
+                    ix = this.volGX - 1;
+                }
+                int iy = ly >>> this.volShift;
+                if (iy >= this.volGY) {
+                    iy = this.volGY - 1;
+                }
+                int iz = lz >>> this.volShift;
+                if (iz >= this.volGZ) {
+                    iz = this.volGZ - 1;
+                }
+                rawDecay += this.volGrid[(ix * this.volGY + iy) * this.volGZ + iz];
+            }
+            if (rawDecay <= 0.0f) {
+                return false;
+            }
+            if (rawDecay >= 1.0f) {
+                return true;
+            }
+            float effDecay = fastDecayPow(rawDecay, decayExp);
+            if (effDecay < 1.0e-6f) {
+                return false;
+            }
+            if (effDecay >= 1.0f) {
+                return true;
+            }
+            float stab = this.dirX * ((lx + 1) * this.invSXPlus1)
+                    + this.dirY * ((ly + 1) * this.invSYPlus1)
+                    + this.dirZ * ((lz + 1) * this.invSZPlus1);
+            if (stab < 0.0f) {
+                stab += 1.0f;
+            }
+            if (this.gravity) {
+                float s2 = stab * stab;
+                return (s2 * s2) < effDecay;
+            }
+            return stab < effDecay;
+        }
+    }
+
     // ==================== WEIGHTED SELECTION & HASH HELPERS ====================
 
     private static NaturalEntry selectNaturalWeighted(Random rand, NaturalEntry[] items, double totalWeight) {
@@ -1474,10 +1966,6 @@ public final class RCRoughStructures1_12 {
         return items[counted > 0 ? rand.nextInt(counted) : 0];
     }
 
-    private static int hashSlot(long key, int mask) {
-        return (int) ((key ^ (key >>> 33)) * 0xff51afd7ed558ccdL >>> 33) & mask;
-    }
-
     private static long mix64(long z) {
         z = (z ^ (z >>> 30)) * 0xbf58476d1ce4e5b9L;
         z = (z ^ (z >>> 27)) * 0x94d049bb133111ebL;
@@ -1486,9 +1974,10 @@ public final class RCRoughStructures1_12 {
 
     // ==================== RESOLVED STRUCTURE INSTANCE ====================
 
-    private static final class ResolvedStructure {
+    static final class ResolvedStructure {
         final StructureSpec spec;
         final RCStructureVoxelGrid1_12 grid;
+        final RuinField[] ruinFields;
         final int surfX;
         final int surfZ;
         final int minX;
@@ -1509,7 +1998,7 @@ public final class RCRoughStructures1_12 {
         final boolean naturalAirActive;
 
         ResolvedStructure(
-                StructureSpec spec, RCStructureVoxelGrid1_12 grid,
+                StructureSpec spec, RCStructureVoxelGrid1_12 grid, RuinField[] ruinFields,
                 int surfX, int surfZ,
                 int minX, int minY, int minZ,
                 int maxX, int maxY, int maxZ,
@@ -1519,6 +2008,7 @@ public final class RCRoughStructures1_12 {
                 boolean naturalSolidActive, boolean naturalAirActive) {
             this.spec = spec;
             this.grid = grid;
+            this.ruinFields = ruinFields;
             this.surfX = surfX;
             this.surfZ = surfZ;
             this.minX = minX;

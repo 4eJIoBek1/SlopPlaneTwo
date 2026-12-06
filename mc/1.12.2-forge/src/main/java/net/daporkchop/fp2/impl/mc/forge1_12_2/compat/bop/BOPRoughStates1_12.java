@@ -44,6 +44,7 @@ public final class BOPRoughStates1_12 {
 
     //Extra vanilla states useful for BOP terrain & snow checks
     public final int ice;
+    public final int packedIce;
 
     //BOP Logs (biomesoplenty:log_0..log_4, axis=y)
     public final int sacredOakLog;
@@ -99,6 +100,7 @@ public final class BOPRoughStates1_12 {
         this.vanilla = new VanillaRoughStates1_12(registry);
 
         this.ice = registry.state2id(Blocks.ICE.getDefaultState());
+        this.packedIce = registry.state2id(Blocks.PACKED_ICE.getDefaultState());
 
         Map<String, Integer> logs = scanPagedStates(registry, "biomesoplenty:log_", 6, StateKind.LOG);
         Map<String, Integer> leaves = scanPagedStates(registry, "biomesoplenty:leaves_", 8, StateKind.LEAVES);

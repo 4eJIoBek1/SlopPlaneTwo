@@ -23,6 +23,8 @@ import lombok.NonNull;
 import net.daporkchop.fp2.api.world.level.BlockLevelConstants;
 import net.daporkchop.fp2.api.world.registry.FExtendedStateRegistryData;
 import net.daporkchop.fp2.api.world.registry.FGameRegistry;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.world.biome.ATBiomeProvider1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.world.gen.layer.ATGenLayer1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRRoughStructures1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRTerrainAccess1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cqr.CQRWorldSnapshot1_12;
@@ -33,13 +35,19 @@ import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.BiomeHelper;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.IBiomeProvider;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.weight.BiomeWeightHelper;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.weight.VanillaBiomeWeightHelper;
+import net.minecraft.init.Biomes;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.biome.Biome;
+import net.minecraft.world.biome.BiomeProvider;
 import net.minecraft.world.gen.ChunkGeneratorSettings;
 import net.minecraft.world.gen.NoiseGeneratorOctaves;
 import net.minecraft.world.gen.NoiseGeneratorPerlin;
+import net.minecraft.world.gen.layer.GenLayer;
+import net.minecraft.world.gen.layer.GenLayerVoronoiZoom;
 
 import java.util.Arrays;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import static java.lang.Math.*;
 import static net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.VanillaTerrainGenConstants1_12.*;
@@ -67,16 +75,52 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
     protected final CQRRoughStructures1_12 cqrStructures;
     protected final RCWorldSnapshot1_12 rcSnapshot;
     protected final RCRoughStructures1_12 rcStructures;
+    private final RCRoughStructures1_12.TreeExclusionPredicate nonRcTreeExclusion = this::excludesTreesNonRC;
     protected final VanillaRoughTrees1_12 trees;
 
     protected final IBiomeProvider biomeProvider;
     protected final BiomeWeightHelper weightHelper;
+    private final boolean voronoiExact;
+    private final long voronoiSeed;
+
+    //32x32 (1:4 scale = 128x128 blocks = 8x8 chunks) tiled genBiomes cache (8x8 toroidal = 64x64 chunks conflict-free)
+    private static final int GEN_TILE_SHIFT = 5;
+    private static final int GEN_TILE_SIZE = 1 << GEN_TILE_SHIFT; //32
+    private static final int GEN_TILE_MASK = GEN_TILE_SIZE - 1;
+    private static final int GEN_TILE_AREA = GEN_TILE_SIZE * GEN_TILE_SIZE;
+    private static final int GEN_CACHE_SIDE = 8;
+    private static final int GEN_CACHE_SIDE_MASK = GEN_CACHE_SIDE - 1;
+    private static final int GEN_CACHE_SLOTS = GEN_CACHE_SIDE * GEN_CACHE_SIDE;
+    private final long[] genTileKeys = new long[GEN_CACHE_SLOTS];
+    private final int[][] genTileData = new int[GEN_CACHE_SLOTS][];
+    private int[] genGridScratch = new int[0];
+
+    //16x16 (1:4 scale = 64x64 blocks = 4x4 chunks = 1 L2 tile) cached node-density blocks (L0..L2):
+    //  4x4 per-thread L1 (256x256 blocks) backed by optional 16x16 shared lock-free L2 (1024x1024 blocks across all worker threads).
+    public static final int DENS_L2_SIDE = 16;
+    public static final int DENS_L2_MASK = DENS_L2_SIDE - 1;
+    public static final int DENS_L2_SLOTS = DENS_L2_SIDE * DENS_L2_SIDE;
+    private static final int DENS_BLOCK_SHIFT = 4;
+    private static final int DENS_BLOCK_SIZE = 1 << DENS_BLOCK_SHIFT; //16
+    private static final int DENS_BLOCK_MASK = DENS_BLOCK_SIZE - 1;
+    private static final int DENS_BLOCK_AREA = DENS_BLOCK_SIZE * DENS_BLOCK_SIZE; //256
+    private static final int DENS_L1_SIDE = 4;
+    private static final int DENS_L1_MASK = DENS_L1_SIDE - 1;
+    private static final int DENS_L1_SLOTS = DENS_L1_SIDE * DENS_L1_SIDE;
+    private final DensityBlock[] densL1 = new DensityBlock[DENS_L1_SLOTS];
+    private final AtomicReferenceArray<DensityBlock> sharedDensL2;
+    private final double[] blockHeightsScratch = new double[DENS_BLOCK_AREA];
+    private final double[] blockVarsScratch = new double[DENS_BLOCK_AREA];
+    private final double[] blockDepthScratch = new double[DENS_BLOCK_AREA];
+    private final double[] blockMinScratch = new double[DENS_BLOCK_AREA * COLUMN_NODES];
+    private final double[] blockMaxScratch = new double[DENS_BLOCK_AREA * COLUMN_NODES];
+    private final double[] blockMainScratch = new double[DENS_BLOCK_AREA * COLUMN_NODES];
 
     protected final ChunkGeneratorSettings settings;
 
-    protected final NoiseGeneratorOctaves minLimitNoise;
-    protected final NoiseGeneratorOctaves maxLimitNoise;
-    protected final NoiseGeneratorOctaves mainNoise;
+    protected final FastOctaveNoise1_12 minLimitNoise;
+    protected final FastOctaveNoise1_12 maxLimitNoise;
+    protected final FastOctaveNoise1_12 mainNoise;
     protected final NoiseGeneratorPerlin surfaceNoise;
     protected final NoiseGeneratorOctaves depthNoise;
 
@@ -94,6 +138,13 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
     protected double[] minRegion = new double[0];
     protected double[] maxRegion = new double[0];
     protected double[] mainRegion = new double[0];
+    protected double[] depthRawScratch = new double[0];
+    protected double[] regionDensity = new double[0];
+    protected double[] regionNodeHeights = new double[0];
+    private int regionMaxSolidNodeY;
+    private int regionMinAirNodeY;
+    private double hfMinH;
+    private double hfMaxH;
     protected int regionNX;
     protected int regionNY;
     protected int regionNZ;
@@ -103,6 +154,10 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
     protected final double[] colBuf = new double[COLUMN_NODES]; //scratch for a single column of octave noise
     protected double[] columnHeights; //per-column surface heights (size * size)
     protected int[] nodeBiomes = new int[0];
+    private final int[] nz0Buf;
+    private final double[] tzBuf;
+    private final int[] vanillaToFp2BiomeId = new int[256];
+    private final int fallbackFp2BiomeId;
 
     //Per-lattice-point block state overrides for trees & structures (size^3)
     protected final int[] stateOverride;
@@ -113,10 +168,13 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
     protected final double[] canopyHeights;
     protected final int[] canopyStates;
     protected boolean hasCanopy;
+    private int canopyMinY;
+    private int canopyMaxY;
 
-    //Single-column scratch & small cache for exact surfaceY queries outside the current tile's noise region
-    private static final int SURF_CACHE_SIZE = 512;
-    private static final int SURF_CACHE_MASK = SURF_CACHE_SIZE - 1;
+    //Single-column scratch & 64x64 conflict-free 2D spatial cache (256x256 blocks) for exact surfaceY queries
+    private static final int SURF_CACHE_SIDE = 64;
+    private static final int SURF_CACHE_SIDE_MASK = SURF_CACHE_SIDE - 1;
+    private static final int SURF_CACHE_SIZE = SURF_CACHE_SIDE * SURF_CACHE_SIDE;
     private final long[] surfCacheKeys = new long[SURF_CACHE_SIZE];
     private final boolean[] surfCacheValid = new boolean[SURF_CACHE_SIZE];
     private final double[] surfCacheVals = new double[SURF_CACHE_SIZE];
@@ -145,16 +203,30 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
     }
 
     public VanillaRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size, CQRWorldSnapshot1_12 cqrSnapshot, RCWorldSnapshot1_12 rcSnapshot) {
+        this(registry, world, size, cqrSnapshot, rcSnapshot, null);
+    }
+
+    public VanillaRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size, CQRWorldSnapshot1_12 cqrSnapshot, RCWorldSnapshot1_12 rcSnapshot, AtomicReferenceArray<DensityBlock> sharedDensL2) {
         this.size = notNegative(size, "size");
+        this.sharedDensL2 = sharedDensL2;
         this.biomes = new int[this.size * this.size];
         this.vanillaBiomes = new int[this.size * this.size];
         this.columnHeights = new double[this.size * this.size];
         this.stateOverride = new int[this.size * this.size * this.size];
         this.canopyHeights = new double[this.size * this.size];
         this.canopyStates = new int[this.size * this.size];
+        this.nz0Buf = new int[this.size];
+        this.tzBuf = new double[this.size];
+        Arrays.fill(this.genTileKeys, Long.MIN_VALUE);
 
         this.registry = registry;
         this.extStateData = registry.extendedStateRegistryData();
+        this.fallbackFp2BiomeId = registry.biome2id(Biomes.PLAINS);
+        for (int i = 0; i < this.vanillaToFp2BiomeId.length; i++) {
+            Biome b = FastRegistry.getBiome(i);
+            int id = b != null ? registry.biome2id(b) : -1;
+            this.vanillaToFp2BiomeId[i] = id >= 0 ? id : this.fallbackFp2BiomeId;
+        }
         this.states = new VanillaRoughStates1_12(registry);
         long seed = world.getSeed();
         this.mesaSurface = new VanillaMesaSurface1_12(seed, this.states);
@@ -162,7 +234,20 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         String generatorOptions = world.getWorldInfo().getGeneratorOptions();
         this.settings = ChunkGeneratorSettings.Factory.jsonToFactory(generatorOptions).build();
 
-        this.biomeProvider = BiomeHelper.from(world.getBiomeProvider());
+        BiomeProvider mcProvider = world.getBiomeProvider();
+        this.biomeProvider = BiomeHelper.from(mcProvider);
+        boolean vExact = false;
+        long vSeed = 0L;
+        if (!mcProvider.isFixedBiome() && mcProvider.getClass() == BiomeProvider.class) {
+            GenLayer gGen = ((ATBiomeProvider1_12) mcProvider).getGenBiomes();
+            GenLayer gIdx = ((ATBiomeProvider1_12) mcProvider).getBiomeIndexLayer();
+            if (gIdx != null && gIdx.getClass() == GenLayerVoronoiZoom.class && ((ATGenLayer1_12) gIdx).getParent() == gGen) {
+                vExact = true;
+                vSeed = ((ATGenLayer1_12) gIdx).getWorldGenSeed();
+            }
+        }
+        this.voronoiExact = vExact;
+        this.voronoiSeed = vSeed;
         this.weightHelper = new VanillaBiomeWeightHelper(
                 this.settings.biomeDepthOffSet, this.settings.biomeDepthWeight,
                 this.settings.biomeScaleOffset, this.settings.biomeScaleWeight,
@@ -190,9 +275,9 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         //create our own noise generators with the world seed, in EXACTLY the same order as
         //  ChunkGeneratorOverworld's constructor does.
         Random rand = new Random(seed);
-        this.minLimitNoise = new NoiseGeneratorOctaves(rand, 16);
-        this.maxLimitNoise = new NoiseGeneratorOctaves(rand, 16);
-        this.mainNoise = new NoiseGeneratorOctaves(rand, 8);
+        this.minLimitNoise = new FastOctaveNoise1_12(rand, 16);
+        this.maxLimitNoise = new FastOctaveNoise1_12(rand, 16);
+        this.mainNoise = new FastOctaveNoise1_12(rand, 8);
         this.surfaceNoise = new NoiseGeneratorPerlin(rand, 4);
         new NoiseGeneratorOctaves(rand, 10); //scaleNoise
         this.depthNoise = new NoiseGeneratorOctaves(rand, 16);
@@ -222,21 +307,7 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         int hStep = 1 << level;
         int spanBlocks = (this.size - 1) * hStep;
 
-        // 1. Biomes for voxel coloring (size x size grid)
-        this.biomeProvider.generateBiomesAndWeightedHeightsVariations(
-                baseX, baseZ, level, this.size, this.biomes,
-                this.heights = ensureCapacity(this.heights, this.size * this.size),
-                this.variations = ensureCapacity(this.variations, this.size * this.size),
-                this.weightHelper);
-
-        //save raw vanilla biome IDs and convert this.biomes to FP2 IDs
-        for (int i = 0; i < this.size * this.size; i++) {
-            int rawId = this.biomes[i];
-            this.vanillaBiomes[i] = rawId;
-            this.biomes[i] = this.registry.biome2id(FastRegistry.getBiome(rawId));
-        }
-
-        // 2. Exact 4x4 lattice nodes
+        // 1 & 2. Exact 4x4 lattice nodes + biomes & weighted heights/variations
         if (level >= GTH_SHIFT) {
             this.regionGX0 = Math.floorDiv(baseX, GTH_SIZE);
             this.regionGZ0 = Math.floorDiv(baseZ, GTH_SIZE);
@@ -250,67 +321,146 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
             int maxGZ = Math.floorDiv(baseZ + spanBlocks - 1, GTH_SIZE);
             int n = Math.max(maxGX - this.regionGX0, maxGZ - this.regionGZ0) + 2;
             this.regionNX = this.regionNZ = n;
-
-            int nodeCount = n * n;
-            this.nodeBiomes = ensureCapacity(this.nodeBiomes, nodeCount);
-            this.heights = ensureCapacity(this.heights, nodeCount);
-            this.variations = ensureCapacity(this.variations, nodeCount);
-            this.biomeProvider.generateBiomesAndWeightedHeightsVariations(
-                    this.regionGX0 << GTH_SHIFT, this.regionGZ0 << GTH_SHIFT, GTH_SHIFT, n,
-                    this.nodeBiomes, this.heights, this.variations, this.weightHelper);
         }
 
-        // 3. depthShaped at lattice nodes (regionNX x regionNZ)
-        int nodeCount = this.regionNX * this.regionNZ;
-        this.depthShaped = ensureCapacity(this.depthShaped, nodeCount);
-        int s = this.regionHStride;
+        this.regionNY = COLUMN_NODES;
 
-        if (level >= GTH_SHIFT) {
+        if (this.regionHStride == 1) {
+            //L0..L2 fast path: assemble regionDensity, regionNodeHeights, and nodeBiomes from 16x16 cached DensityBlocks
+            //  (eliminating tile overlap recomputation, cross-level L2/L1/L0 duplication, and cross-thread duplication).
+            int rnx = this.regionNX;
+            int rnz = this.regionNZ;
+            int nodeCount = rnx * rnz;
+            this.nodeBiomes = ensureCapacity(this.nodeBiomes, nodeCount);
+            double[] regDens = this.regionDensity = ensureCapacity(this.regionDensity, nodeCount * COLUMN_NODES);
+            double[] nodeHeights = this.regionNodeHeights = ensureCapacity(this.regionNodeHeights, nodeCount);
+
+            int maxSolidNy = -1;
+            int minAirNy = COLUMN_NODES;
+
+            int gxStart = this.regionGX0;
+            int gzStart = this.regionGZ0;
+            int gxEnd = gxStart + rnx - 1;
+            int gzEnd = gzStart + rnz - 1;
+            int bxMin = gxStart >> DENS_BLOCK_SHIFT;
+            int bxMax = gxEnd >> DENS_BLOCK_SHIFT;
+            int bzMin = gzStart >> DENS_BLOCK_SHIFT;
+            int bzMax = gzEnd >> DENS_BLOCK_SHIFT;
+
+            for (int bx = bxMin; bx <= bxMax; bx++) {
+                int blkGx0 = bx << DENS_BLOCK_SHIFT;
+                int xLo = max(gxStart, blkGx0);
+                int xHi = min(gxEnd, blkGx0 + DENS_BLOCK_SIZE - 1);
+                for (int bz = bzMin; bz <= bzMax; bz++) {
+                    int blkGz0 = bz << DENS_BLOCK_SHIFT;
+                    int zLo = max(gzStart, blkGz0);
+                    int zHi = min(gzEnd, blkGz0 + DENS_BLOCK_SIZE - 1);
+                    DensityBlock blk = this.getOrBuildDensityBlock(bx, bz);
+                    int runZ = zHi - zLo + 1;
+                    int srcZ0 = zLo - blkGz0;
+                    int dstZ0 = zLo - gzStart;
+
+                    for (int gx = xLo; gx <= xHi; gx++) {
+                        int srcRow = ((gx - blkGx0) << DENS_BLOCK_SHIFT) + srcZ0;
+                        int dstRow = (gx - gxStart) * rnz + dstZ0;
+                        System.arraycopy(blk.density, srcRow * COLUMN_NODES, regDens, dstRow * COLUMN_NODES, runZ * COLUMN_NODES);
+                        System.arraycopy(blk.heights, srcRow, nodeHeights, dstRow, runZ);
+                        System.arraycopy(blk.rawBiomes, srcRow, this.nodeBiomes, dstRow, runZ);
+                        for (int k = 0; k < runZ; k++) {
+                            int hs = blk.maxSolidNy[srcRow + k];
+                            if (hs > maxSolidNy) {
+                                maxSolidNy = hs;
+                            }
+                            int la = blk.minAirNy[srcRow + k];
+                            if (la < minAirNy) {
+                                minAirNy = la;
+                            }
+                        }
+                    }
+                }
+            }
+            this.regionMaxSolidNodeY = maxSolidNy;
+            this.regionMinAirNodeY = minAirNy;
+            this.fillColumnHeightsFromNodes();
+
+            if (level == GTH_SHIFT) {
+                //L2: voxel grid coincides with 1:4 lattice nodes
+                for (int i = 0, len = this.size * this.size; i < len; i++) {
+                    int rawId = this.nodeBiomes[i];
+                    this.vanillaBiomes[i] = rawId;
+                    this.biomes[i] = this.toFp2BiomeId(rawId);
+                }
+            } else if (this.voronoiExact) {
+                //L0..L1: exact Voronoi zoom directly over the cached 1:4 tiles (zero extra GenLayer calls)
+                for (int dx = 0; dx < this.size; dx++) {
+                    int wx = baseX + (dx << level);
+                    int rowOff = dx * this.size;
+                    for (int dz = 0; dz < this.size; dz++) {
+                        int rawId = this.sampleVoronoiExactBiome(wx, baseZ + (dz << level));
+                        this.vanillaBiomes[rowOff + dz] = rawId;
+                        this.biomes[rowOff + dz] = this.toFp2BiomeId(rawId);
+                    }
+                }
+            } else {
+                this.biomeProvider.generateBiomes(baseX, baseZ, level, this.size, this.biomes);
+                for (int i = 0, len = this.size * this.size; i < len; i++) {
+                    int rawId = this.biomes[i];
+                    this.vanillaBiomes[i] = rawId;
+                    this.biomes[i] = this.toFp2BiomeId(rawId);
+                }
+            }
+        } else {
+            this.biomeProvider.generateBiomesAndWeightedHeightsVariations(
+                    baseX, baseZ, level, this.size, this.biomes,
+                    this.heights = ensureCapacity(this.heights, this.size * this.size),
+                    this.variations = ensureCapacity(this.variations, this.size * this.size),
+                    this.weightHelper);
+            for (int i = 0, len = this.size * this.size; i < len; i++) {
+                int rawId = this.biomes[i];
+                this.vanillaBiomes[i] = rawId;
+                this.biomes[i] = this.toFp2BiomeId(rawId);
+            }
+
+            //depthShaped at coarse lattice nodes
+            int nodeCount = this.regionNX * this.regionNZ;
+            this.depthShaped = ensureCapacity(this.depthShaped, nodeCount);
+            this.depthRawScratch = ensureExactLength(this.depthRawScratch, nodeCount);
+            int s = this.regionHStride;
             double[] depthRaw = this.depthNoise.generateNoiseOctaves(
-                    new double[nodeCount], Math.floorDiv(this.regionGX0, s), Math.floorDiv(this.regionGZ0, s), this.regionNX, this.regionNZ,
+                    this.depthRawScratch, Math.floorDiv(this.regionGX0, s), Math.floorDiv(this.regionGZ0, s), this.regionNX, this.regionNZ,
                     this.settings.depthNoiseScaleX * s, this.settings.depthNoiseScaleZ * s, this.settings.depthNoiseScaleExponent);
             for (int i = 0; i < nodeCount; i++) {
                 this.depthShaped[i] = shapeDepth(depthRaw[i]);
             }
-        } else {
-            double[] depthRaw = this.depthNoise.generateNoiseOctaves(
-                    new double[nodeCount], this.regionGX0, this.regionGZ0, this.regionNX, this.regionNZ,
-                    this.settings.depthNoiseScaleX, this.settings.depthNoiseScaleZ, this.settings.depthNoiseScaleExponent);
-            for (int i = 0; i < nodeCount; i++) {
-                this.depthShaped[i] = shapeDepth(depthRaw[i]);
+
+            //3D noise columns at coarse stride
+            double coordScale = this.settings.coordinateScale;
+            double heightScale = this.settings.heightScale;
+            double mainScaleX = this.settings.coordinateScale / this.settings.mainNoiseScaleX;
+            double mainScaleY = this.settings.heightScale / this.settings.mainNoiseScaleY;
+            double mainScaleZ = this.settings.coordinateScale / this.settings.mainNoiseScaleZ;
+            int totalNodes = nodeCount * COLUMN_NODES;
+            this.minRegion = ensureCapacity(this.minRegion, totalNodes);
+            this.maxRegion = ensureCapacity(this.maxRegion, totalNodes);
+            this.mainRegion = ensureCapacity(this.mainRegion, totalNodes);
+
+            for (int ix = 0; ix < this.regionNX; ix++) {
+                int gx = this.regionGX0 + ix * this.regionHStride;
+                for (int iz = 0; iz < this.regionNZ; iz++) {
+                    int gz = this.regionGZ0 + iz * this.regionHStride;
+                    int idx = (ix * this.regionNZ + iz) * COLUMN_NODES;
+
+                    this.minLimitNoise.generate3D(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
+                    System.arraycopy(this.colBuf, 0, this.minRegion, idx, COLUMN_NODES);
+                    this.maxLimitNoise.generate3D(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
+                    System.arraycopy(this.colBuf, 0, this.maxRegion, idx, COLUMN_NODES);
+                    this.mainNoise.generate3D(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, mainScaleX, mainScaleY, mainScaleZ);
+                    System.arraycopy(this.colBuf, 0, this.mainRegion, idx, COLUMN_NODES);
+                }
             }
+
+            this.computeColumnHeights(this.settings.baseSize, this.settings.stretchY, this.settings.lowerLimitScale, this.settings.upperLimitScale);
         }
-
-        // 4. Generate full 33-node 3D noise columns ONCE per (baseX, baseZ, level)
-        //    (reused across all 16 vertical L0 tiles in batchGenerationGroup, and needed for exact surface heights)
-        this.regionNY = COLUMN_NODES;
-        double coordScale = this.settings.coordinateScale;
-        double heightScale = this.settings.heightScale;
-        double mainScaleX = this.settings.coordinateScale / this.settings.mainNoiseScaleX;
-        double mainScaleY = this.settings.heightScale / this.settings.mainNoiseScaleY;
-        double mainScaleZ = this.settings.coordinateScale / this.settings.mainNoiseScaleZ;
-
-        this.minRegion = ensureCapacity(this.minRegion, nodeCount * COLUMN_NODES);
-        this.maxRegion = ensureCapacity(this.maxRegion, nodeCount * COLUMN_NODES);
-        this.mainRegion = ensureCapacity(this.mainRegion, nodeCount * COLUMN_NODES);
-
-        for (int ix = 0; ix < this.regionNX; ix++) {
-            int gx = this.regionGX0 + ix * this.regionHStride;
-            for (int iz = 0; iz < this.regionNZ; iz++) {
-                int gz = this.regionGZ0 + iz * this.regionHStride;
-                int idx = (ix * this.regionNZ + iz) * COLUMN_NODES;
-
-                this.minLimitNoise.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
-                System.arraycopy(this.colBuf, 0, this.minRegion, idx, COLUMN_NODES);
-                this.maxLimitNoise.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
-                System.arraycopy(this.colBuf, 0, this.maxRegion, idx, COLUMN_NODES);
-                this.mainNoise.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, mainScaleX, mainScaleY, mainScaleZ);
-                System.arraycopy(this.colBuf, 0, this.mainRegion, idx, COLUMN_NODES);
-            }
-        }
-
-        // 5. Compute exact per-column surface heights
-        this.computeColumnHeights(this.settings.baseSize, this.settings.stretchY, this.settings.lowerLimitScale, this.settings.upperLimitScale);
 
         // 6. Prepare structures & trees/canopy for this tile column
         this.structures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
@@ -318,27 +468,44 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
             this.cqrStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
         }
         if (this.rcStructures != null) {
-            this.rcStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this, this::excludesTreesNonRC);
+            this.rcStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this, this.nonRcTreeExclusion);
         }
 
         this.hasCanopy = false;
+        this.canopyMinY = Integer.MAX_VALUE;
+        this.canopyMaxY = Integer.MIN_VALUE;
+        this.hfMinH = Double.POSITIVE_INFINITY;
+        this.hfMaxH = Double.NEGATIVE_INFINITY;
         if (level <= 2) {
             this.trees.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this, this.structures);
         } else {
             //Precompute coarse-LOD forest canopy per column
+            int cMinY = Integer.MAX_VALUE;
+            int cMaxY = Integer.MIN_VALUE;
+            double hMin = Double.POSITIVE_INFINITY;
+            double hMax = Double.NEGATIVE_INFINITY;
             for (int dx = 0; dx < this.size; dx++) {
                 int wx = baseX + (dx << level);
                 for (int dz = 0; dz < this.size; dz++) {
                     int wz = baseZ + (dz << level);
                     int colIdx = dx * this.size + dz;
                     double surf = this.columnHeights[colIdx];
+                    double ch = 0.0d;
                     if (surf > -500.0d && !this.excludesTrees(wx, wz)) {
                         int rawBiome = this.vanillaBiomes[colIdx];
-                        double ch = this.trees.canopyHeight(rawBiome, wx, wz, surf);
+                        ch = this.trees.canopyHeight(rawBiome, wx, wz, surf);
                         this.canopyHeights[colIdx] = ch;
                         if (ch > 0.0d) {
                             this.canopyStates[colIdx] = this.trees.canopyLeafState(rawBiome, wx, wz);
                             this.hasCanopy = true;
+                            int loY = (int) Math.floor(surf) - hStep;
+                            int hiY = (int) Math.ceil(surf + ch) + hStep;
+                            if (loY < cMinY) {
+                                cMinY = loY;
+                            }
+                            if (hiY > cMaxY) {
+                                cMaxY = hiY;
+                            }
                         } else {
                             this.canopyStates[colIdx] = 0;
                         }
@@ -346,8 +513,19 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
                         this.canopyHeights[colIdx] = 0.0d;
                         this.canopyStates[colIdx] = 0;
                     }
+                    double effH = (surf > -500.0d) ? (surf + ch + 0.5d) : -1000.0d;
+                    if (effH < hMin) {
+                        hMin = effH;
+                    }
+                    if (effH > hMax) {
+                        hMax = effH;
+                    }
                 }
             }
+            this.canopyMinY = cMinY;
+            this.canopyMaxY = cMaxY;
+            this.hfMinH = hMin;
+            this.hfMaxH = hMax;
         }
     }
 
@@ -374,8 +552,89 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
                 : 1.0f;
     }
 
+    private int getCachedGenBiome(int gx, int gz) {
+        int tx = gx >> GEN_TILE_SHIFT;
+        int tz = gz >> GEN_TILE_SHIFT;
+        int slot = (tx & GEN_CACHE_SIDE_MASK) | ((tz & GEN_CACHE_SIDE_MASK) << 3);
+        long key = (((long) tx) << 32) | (tz & 0xFFFFFFFFL);
+        int[] tile = this.genTileData[slot];
+        if (tile == null || this.genTileKeys[slot] != key) {
+            if (tile == null) {
+                tile = new int[GEN_TILE_AREA];
+            }
+            this.biomeProvider.generateBiomes(
+                    tx << (GEN_TILE_SHIFT + GTH_SHIFT),
+                    tz << (GEN_TILE_SHIFT + GTH_SHIFT),
+                    GTH_SHIFT, GEN_TILE_SIZE, tile);
+            this.genTileData[slot] = tile;
+            this.genTileKeys[slot] = key;
+        }
+        //IBiomeProvider.generateBiomes writes X-major: [dx * size + dz]
+        return tile[((gx & GEN_TILE_MASK) << GEN_TILE_SHIFT) | (gz & GEN_TILE_MASK)];
+    }
+
+    private int sampleVoronoiExactBiome(int wx, int wz) {
+        int x = wx - 2;
+        int z = wz - 2;
+        int gx = x >> 2;
+        int gz = z >> 2;
+
+        //Uniform-biome fast path (~95% of world area): if all 4 surrounding 1:4 cells match, Voronoi always returns that biome
+        int b00 = this.getCachedGenBiome(gx, gz);
+        int b10 = this.getCachedGenBiome(gx + 1, gz);
+        int b01 = this.getCachedGenBiome(gx, gz + 1);
+        int b11 = this.getCachedGenBiome(gx + 1, gz + 1);
+        if (b00 == b10 && b00 == b01 && b00 == b11) {
+            return b00;
+        }
+
+        long rndX = (long) (gx << 2);
+        long rndZ = (long) (gz << 2);
+        long seed = this.voronoiSeed;
+
+        long state = BiomeHelper.start(seed, rndX, rndZ);
+        double rxz0 = (BiomeHelper.nextInt(state, 1024) / 1024.0d - 0.5d) * 3.6d;
+        state = BiomeHelper.update(state, seed);
+        double rxz1 = (BiomeHelper.nextInt(state, 1024) / 1024.0d - 0.5d) * 3.6d;
+
+        state = BiomeHelper.start(seed, rndX + 4L, rndZ);
+        double rXz0 = (BiomeHelper.nextInt(state, 1024) / 1024.0d - 0.5d) * 3.6d + 4.0d;
+        state = BiomeHelper.update(state, seed);
+        double rXz1 = (BiomeHelper.nextInt(state, 1024) / 1024.0d - 0.5d) * 3.6d;
+
+        state = BiomeHelper.start(seed, rndX, rndZ + 4L);
+        double rxZ0 = (BiomeHelper.nextInt(state, 1024) / 1024.0d - 0.5d) * 3.6d;
+        state = BiomeHelper.update(state, seed);
+        double rxZ1 = (BiomeHelper.nextInt(state, 1024) / 1024.0d - 0.5d) * 3.6d + 4.0d;
+
+        state = BiomeHelper.start(seed, rndX + 4L, rndZ + 4L);
+        double rXZ0 = (BiomeHelper.nextInt(state, 1024) / 1024.0d - 0.5d) * 3.6d + 4.0d;
+        state = BiomeHelper.update(state, seed);
+        double rXZ1 = (BiomeHelper.nextInt(state, 1024) / 1024.0d - 0.5d) * 3.6d + 4.0d;
+
+        double ddx = (double) (x & 3);
+        double ddz = (double) (z & 3);
+        double dxz = (ddz - rxz1) * (ddz - rxz1) + (ddx - rxz0) * (ddx - rxz0);
+        double dXz = (ddz - rXz1) * (ddz - rXz1) + (ddx - rXz0) * (ddx - rXz0);
+        double dxZ = (ddz - rxZ1) * (ddz - rxZ1) + (ddx - rxZ0) * (ddx - rxZ0);
+        double dXZ = (ddz - rXZ1) * (ddz - rXZ1) + (ddx - rXZ0) * (ddx - rXZ0);
+
+        if (dxz < dXz && dxz < dxZ && dxz < dXZ) {
+            return b00;
+        } else if (dXz < dxz && dXz < dxZ && dXz < dXZ) {
+            return b10;
+        } else if (dxZ < dxz && dxZ < dXz && dxZ < dXZ) {
+            return b01;
+        } else {
+            return b11;
+        }
+    }
+
     @Override
     public int sampleExactBiome(int wx, int wz) {
+        if (this.voronoiExact) {
+            return this.sampleVoronoiExactBiome(wx, wz);
+        }
         this.biomeProvider.generateBiomes(wx, wz, 0, 1, this.singleBiomeScratch);
         return this.singleBiomeScratch[0];
     }
@@ -401,13 +660,12 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
                         : this.nodeBiomes[nx * this.regionNZ + nz];
             }
         }
-        this.biomeProvider.generateBiomes(gx << GTH_SHIFT, gz << GTH_SHIFT, GTH_SHIFT, 1, this.singleBiomeScratch);
-        return this.singleBiomeScratch[0];
+        return this.getCachedGenBiome(gx, gz);
     }
 
     /**
      * Computes the exact vanilla lattice surface height at {@code (wx, wz)} independent of the current tile bounds.
-     * Uses the already-computed noise region when in-bounds, or a small cached single-column evaluator when out-of-bounds.
+     * Uses the already-computed noise region when in-bounds, or a 64x64 conflict-free spatial cache otherwise.
      */
     public double sampleExactSurfaceY(int wx, int wz) {
         int gx = Math.floorDiv(wx, GTH_SIZE);
@@ -418,23 +676,35 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
             int nx = gx - this.regionGX0;
             int nz = gz - this.regionGZ0;
             if (nx >= 0 && nx < this.regionNX && nz >= 0 && nz < this.regionNZ) {
-                return this.surfaceHeightFromRegionNode(nx, nz);
+                return this.regionNodeHeights[nx * this.regionNZ + nz];
             }
         }
 
-        //Check per-context single-column cache
+        //Check L1/L2 cached 16x16 density blocks before single-column cache (zero-cost peek)
+        DensityBlock blk = this.peekDensityBlock(gx >> DENS_BLOCK_SHIFT, gz >> DENS_BLOCK_SHIFT);
+        if (blk != null) {
+            return blk.heights[((gx & DENS_BLOCK_MASK) << DENS_BLOCK_SHIFT) | (gz & DENS_BLOCK_MASK)];
+        }
+
+        //Check per-context 64x64 spatial cache
         long key = (((long) gx) << 32) | (gz & 0xFFFFFFFFL);
-        int slot = (int) ((key ^ (key >>> 33)) * 0xff51afd7ed558ccdL >>> 33) & SURF_CACHE_MASK;
+        int slot = (gx & SURF_CACHE_SIDE_MASK) | ((gz & SURF_CACHE_SIDE_MASK) << 6);
         if (this.surfCacheValid[slot] && this.surfCacheKeys[slot] == key) {
             return this.surfCacheVals[slot];
         }
 
-        //Evaluate single vanilla lattice column (gx, gz)
+        //Evaluate single vanilla lattice column (gx, gz) using cached 1:4 biome tiles
         int smoothRadius = this.weightHelper.smoothRadius();
         int smoothDiameter = this.weightHelper.smoothDiameter();
-        this.biomeProvider.generateBiomes(
-                (gx - smoothRadius) << GTH_SHIFT, (gz - smoothRadius) << GTH_SHIFT, GTH_SHIFT, smoothDiameter,
-                this.singleSmoothBiomes);
+        int gx0 = gx - smoothRadius;
+        int gz0 = gz - smoothRadius;
+        for (int ix = 0; ix < smoothDiameter; ix++) {
+            int ngx = gx0 + ix;
+            int rowOff = ix * smoothDiameter;
+            for (int iz = 0; iz < smoothDiameter; iz++) {
+                this.singleSmoothBiomes[rowOff + iz] = this.getCachedGenBiome(ngx, gz0 + iz);
+            }
+        }
         this.weightHelper.compute(this.singleSmoothBiomes, 0, smoothDiameter, this.singleHeightScratch, this.singleVarScratch, 0);
         this.depthNoise.generateNoiseOctaves(
                 this.singleDepthScratch, gx, gz, 1, 1,
@@ -446,9 +716,9 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         double mainScaleY = this.settings.heightScale / this.settings.mainNoiseScaleY;
         double mainScaleZ = this.settings.coordinateScale / this.settings.mainNoiseScaleZ;
 
-        this.minLimitNoise.generateNoiseOctaves(this.singleMinBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
-        this.maxLimitNoise.generateNoiseOctaves(this.singleMaxBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
-        this.mainNoise.generateNoiseOctaves(this.singleMainBuf, gx, 0, gz, 1, COLUMN_NODES, 1, mainScaleX, mainScaleY, mainScaleZ);
+        this.minLimitNoise.generate3D(this.singleMinBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
+        this.maxLimitNoise.generate3D(this.singleMaxBuf, gx, 0, gz, 1, COLUMN_NODES, 1, coordScale, heightScale, coordScale);
+        this.mainNoise.generate3D(this.singleMainBuf, gx, 0, gz, 1, COLUMN_NODES, 1, mainScaleX, mainScaleY, mainScaleZ);
 
         double variation = this.singleVarScratch[0] * 0.9d + 0.1d;
         double height = (this.singleHeightScratch[0] * 4.0d - 1.0d) / 8.0d;
@@ -483,27 +753,16 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         return h;
     }
 
-    private double surfaceHeightFromRegionNode(int nx, int nz) {
-        double baseSize = this.settings.baseSize;
-        double stretchY = this.settings.stretchY;
-        double lowerScale = this.settings.lowerLimitScale;
-        double upperScale = this.settings.upperLimitScale;
-
-        int lastNy = this.regionNY - 1;
-        int ny = lastNy;
-        double d0 = this.nodeDensity(nx, ny, nz, baseSize, stretchY, lowerScale, upperScale);
-        while (d0 <= 0.0d && ny > 0) {
-            d0 = this.nodeDensity(nx, --ny, nz, baseSize, stretchY, lowerScale, upperScale);
+    private int toFp2BiomeId(int rawId) {
+        if ((rawId & ~0xFF) == 0) {
+            return this.vanillaToFp2BiomeId[rawId];
         }
-        if (d0 <= 0.0d) {
-            return -1000.0d;
-        } else if (ny == lastNy) {
-            return (lastNy + 1) * GTV_SIZE;
-        } else {
-            double d1 = this.nodeDensity(nx, ny + 1, nz, baseSize, stretchY, lowerScale, upperScale);
-            double t = d0 - d1 > 0.0d ? d0 / (d0 - d1) : 0.0d;
-            return (ny + t) * GTV_SIZE;
+        Biome biome = FastRegistry.getBiome(rawId);
+        if (biome == null) {
+            return this.fallbackFp2BiomeId;
         }
+        int id = this.registry.biome2id(biome);
+        return id >= 0 ? id : this.fallbackFp2BiomeId;
     }
 
     /**
@@ -633,6 +892,42 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
     }
 
     /**
+     * Returns {@code true} if the entire tile Y range {@code [minBlockY, maxBlockY]} is guaranteed to have uniform
+     * water sign, uniform terrain sign, and zero overlapping structures/trees/canopy, so dual contouring will emit an
+     * empty tile without running {@link #get3d}.
+     */
+    public boolean isUniformYRange(int minBlockY, int maxBlockY, int seaLevel) {
+        if (minBlockY <= seaLevel && maxBlockY > seaLevel) {
+            return false;
+        }
+        if (this.structures.overlapsY(minBlockY, maxBlockY)) {
+            return false;
+        }
+        if (this.cqrStructures != null && this.cqrStructures.overlapsY(minBlockY, maxBlockY)) {
+            return false;
+        }
+        if (this.rcStructures != null && this.rcStructures.overlapsY(minBlockY, maxBlockY)) {
+            return false;
+        }
+        int level = this.level;
+        if (level <= 2 && this.trees.overlapsY(minBlockY, maxBlockY)) {
+            return false;
+        }
+        if (level >= HEIGHT_FIELD_LEVEL) {
+            return (double) minBlockY >= this.hfMaxH || (double) maxBlockY < this.hfMinH;
+        }
+        if (level == 3 && this.hasCanopy && maxBlockY >= this.canopyMinY && minBlockY <= this.canopyMaxY) {
+            return false;
+        }
+        int nyLo = clamp(floorI((minBlockY - 0.5d) / GTV_SIZE), 0, this.regionNY - 2);
+        if (nyLo > this.regionMaxSolidNodeY) {
+            return true;
+        }
+        int nyHi = clamp(floorI((maxBlockY - 0.5d) / GTV_SIZE), 0, this.regionNY - 2) + 1;
+        return nyHi < this.regionMinAirNodeY;
+    }
+
+    /**
      * Generates a 3d grid of densities (base terrain + structures + trees/canopy).
      */
     public void get3d(@NonNull double[] out, int baseY) {
@@ -674,10 +969,33 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
             return;
         }
 
-        double upperScale = this.settings.upperLimitScale;
-        double lowerScale = this.settings.lowerLimitScale;
-        double baseSize = this.settings.baseSize;
-        double stretchY = this.settings.stretchY;
+        double[] regDens = this.regionDensity;
+        int rnz = this.regionNZ;
+        int rny = this.regionNY;
+        int[] nz0Arr = this.nz0Buf;
+        double[] tzArr = this.tzBuf;
+        for (int dz = 0; dz < size; dz++) {
+            int nz0;
+            double tz;
+            if (level >= GTH_SHIFT) {
+                nz0 = dz;
+                tz = 0.0d;
+            } else {
+                int blockZ = minBlockZ + (dz << level);
+                double fz = (blockZ - 0.5d) / GTH_SIZE - this.regionGZ0;
+                nz0 = floorI(fz);
+                tz = fz - nz0;
+            }
+            if (nz0 < 0) {
+                nz0 = 0;
+                tz = 0.0d;
+            } else if (nz0 >= rnz - 1) {
+                nz0 = rnz - 2;
+                tz = 1.0d;
+            }
+            nz0Arr[dz] = nz0;
+            tzArr[dz] = tz;
+        }
 
         for (int i = 0, dx = 0; dx < size; dx++) {
             int blockX = minBlockX + (dx << level);
@@ -698,6 +1016,8 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
                 nx0 = this.regionNX - 2;
                 tx = 1.0d;
             }
+            int x0Base = nx0 * rnz;
+            int x1Base = (nx0 + 1) * rnz;
             for (int dy = 0; dy < size; dy++) {
                 int blockY = minBlockY + (dy << level);
                 double fy = (blockY - 0.5d) / GTV_SIZE;
@@ -706,38 +1026,27 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
                 if (ny0 < 0) {
                     ny0 = 0;
                     ty = 0.0d;
-                } else if (ny0 >= this.regionNY - 1) {
-                    ny0 = this.regionNY - 2;
+                } else if (ny0 >= rny - 1) {
+                    ny0 = rny - 2;
                     ty = 1.0d;
                 }
                 for (int dz = 0; dz < size; dz++, i++) {
-                    int blockZ = minBlockZ + (dz << level);
-                    int nz0;
-                    double tz;
-                    if (level >= GTH_SHIFT) {
-                        nz0 = dz;
-                        tz = 0.0d;
-                    } else {
-                        double fz = (blockZ - 0.5d) / GTH_SIZE - this.regionGZ0;
-                        nz0 = floorI(fz);
-                        tz = fz - nz0;
-                    }
-                    if (nz0 < 0) {
-                        nz0 = 0;
-                        tz = 0.0d;
-                    } else if (nz0 >= this.regionNZ - 1) {
-                        nz0 = this.regionNZ - 2;
-                        tz = 1.0d;
-                    }
+                    int nz0 = nz0Arr[dz];
+                    double tz = tzArr[dz];
 
-                    double v000 = this.nodeDensity(nx0, ny0, nz0, baseSize, stretchY, lowerScale, upperScale);
-                    double v001 = this.nodeDensity(nx0, ny0, nz0 + 1, baseSize, stretchY, lowerScale, upperScale);
-                    double v010 = this.nodeDensity(nx0, ny0 + 1, nz0, baseSize, stretchY, lowerScale, upperScale);
-                    double v011 = this.nodeDensity(nx0, ny0 + 1, nz0 + 1, baseSize, stretchY, lowerScale, upperScale);
-                    double v100 = this.nodeDensity(nx0 + 1, ny0, nz0, baseSize, stretchY, lowerScale, upperScale);
-                    double v101 = this.nodeDensity(nx0 + 1, ny0, nz0 + 1, baseSize, stretchY, lowerScale, upperScale);
-                    double v110 = this.nodeDensity(nx0 + 1, ny0 + 1, nz0, baseSize, stretchY, lowerScale, upperScale);
-                    double v111 = this.nodeDensity(nx0 + 1, ny0 + 1, nz0 + 1, baseSize, stretchY, lowerScale, upperScale);
+                    int i00 = (x0Base + nz0) * rny + ny0;
+                    int i01 = i00 + rny;
+                    int i10 = (x1Base + nz0) * rny + ny0;
+                    int i11 = i10 + rny;
+
+                    double v000 = regDens[i00];
+                    double v010 = regDens[i00 + 1];
+                    double v001 = regDens[i01];
+                    double v011 = regDens[i01 + 1];
+                    double v100 = regDens[i10];
+                    double v110 = regDens[i10 + 1];
+                    double v101 = regDens[i11];
+                    double v111 = regDens[i11 + 1];
 
                     double v00 = v000 + (v001 - v000) * tz;
                     double v01 = v010 + (v011 - v010) * tz;
@@ -812,10 +1121,86 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
     }
 
     protected void computeColumnHeights(double baseSize, double stretchY, double lowerScale, double upperScale) {
+        int rnx = this.regionNX;
+        int rnz = this.regionNZ;
+        int rny = this.regionNY;
+        int lastNy = rny - 1;
+        double[] regDens = this.regionDensity = ensureCapacity(this.regionDensity, rnx * rnz * rny);
+        double[] nodeHeights = this.regionNodeHeights = ensureCapacity(this.regionNodeHeights, rnx * rnz);
+        boolean cacheIntoSurf = this.regionHStride == 1;
+        int maxSolidNy = -1;
+        int minAirNy = rny;
+
+        double[] minReg = this.minRegion;
+        double[] maxReg = this.maxRegion;
+        double[] mainReg = this.mainRegion;
+        double[] vars = this.variations;
+        double[] hs = this.heights;
+        double[] depths = this.depthShaped;
+
+        for (int nx = 0; nx < rnx; nx++) {
+            int gx = this.regionGX0 + nx;
+            int rowOff = nx * rnz;
+            for (int nz = 0; nz < rnz; nz++) {
+                int colIdx = rowOff + nz;
+                int baseIdx = colIdx * rny;
+                double variation = vars[colIdx] * 0.9d + 0.1d;
+                double height = (hs[colIdx] * 4.0d - 1.0d) / 8.0d;
+                double d8 = (height + depths[colIdx] * 0.2d) * baseSize / 8.0d;
+                double d0Val = baseSize + d8 * 4.0d;
+
+                int highestSolid = -1;
+                int lowestAir = rny;
+                for (int ny = 0; ny < rny; ny++) {
+                    int idx = baseIdx + ny;
+                    double d = evalNodeDensity(minReg[idx], maxReg[idx], mainReg[idx], ny, d0Val, variation, stretchY, lowerScale, upperScale);
+                    regDens[idx] = d;
+                    if (d > 0.0d) {
+                        highestSolid = ny;
+                    } else if (lowestAir == rny) {
+                        lowestAir = ny;
+                    }
+                }
+                if (highestSolid > maxSolidNy) {
+                    maxSolidNy = highestSolid;
+                }
+                if (lowestAir < minAirNy) {
+                    minAirNy = lowestAir;
+                }
+
+                double h;
+                if (highestSolid < 0) {
+                    h = -1000.0d;
+                } else if (highestSolid == lastNy) {
+                    h = (lastNy + 1) * GTV_SIZE;
+                } else {
+                    double d0 = regDens[baseIdx + highestSolid];
+                    double d1 = regDens[baseIdx + highestSolid + 1];
+                    double t = d0 - d1 > 0.0d ? d0 / (d0 - d1) : 0.0d;
+                    h = (highestSolid + t) * GTV_SIZE;
+                }
+                nodeHeights[colIdx] = h;
+                if (cacheIntoSurf) {
+                    int gz = this.regionGZ0 + nz;
+                    int slot = (gx & SURF_CACHE_SIDE_MASK) | ((gz & SURF_CACHE_SIDE_MASK) << 6);
+                    this.surfCacheKeys[slot] = (((long) gx) << 32) | (gz & 0xFFFFFFFFL);
+                    this.surfCacheValid[slot] = true;
+                    this.surfCacheVals[slot] = h;
+                }
+            }
+        }
+        this.regionMaxSolidNodeY = maxSolidNy;
+        this.regionMinAirNodeY = minAirNy;
+        this.fillColumnHeightsFromNodes();
+    }
+
+    private void fillColumnHeightsFromNodes() {
+        int rnx = this.regionNX;
+        int rnz = this.regionNZ;
+        double[] nodeHeights = this.regionNodeHeights;
         int size = this.size;
         int level = this.level;
         double[] heights = this.columnHeights = ensureCapacity(this.columnHeights, size * size);
-        int lastNy = this.regionNY - 1;
 
         for (int dx = 0; dx < size; dx++) {
             int nx0;
@@ -823,35 +1208,180 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
                 nx0 = dx;
             } else {
                 int blockX = this.baseX + (dx << level);
-                nx0 = clamp(floorI((double) blockX / GTH_SIZE - this.regionGX0), 0, this.regionNX - 1);
+                nx0 = clamp(floorI((double) blockX / GTH_SIZE - this.regionGX0), 0, rnx - 1);
             }
+            int nodeRow = nx0 * rnz;
+            int colRow = dx * size;
             for (int dz = 0; dz < size; dz++) {
                 int nz0;
                 if (level >= GTH_SHIFT) {
                     nz0 = dz;
                 } else {
                     int blockZ = this.baseZ + (dz << level);
-                    nz0 = clamp(floorI((double) blockZ / GTH_SIZE - this.regionGZ0), 0, this.regionNZ - 1);
+                    nz0 = clamp(floorI((double) blockZ / GTH_SIZE - this.regionGZ0), 0, rnz - 1);
                 }
-
-                int ny = lastNy;
-                double d0 = this.nodeDensity(nx0, ny, nz0, baseSize, stretchY, lowerScale, upperScale);
-                while (d0 <= 0.0d && ny > 0) {
-                    d0 = this.nodeDensity(nx0, --ny, nz0, baseSize, stretchY, lowerScale, upperScale);
-                }
-
-                double h;
-                if (d0 <= 0.0d) {
-                    h = -1000.0d;
-                } else if (ny == lastNy) {
-                    h = (lastNy + 1) * GTV_SIZE;
-                } else {
-                    double d1 = this.nodeDensity(nx0, ny + 1, nz0, baseSize, stretchY, lowerScale, upperScale);
-                    double t = d0 - d1 > 0.0d ? d0 / (d0 - d1) : 0.0d;
-                    h = (ny + t) * GTV_SIZE;
-                }
-                heights[dx * size + dz] = h;
+                heights[colRow + dz] = nodeHeights[nodeRow + nz0];
             }
+        }
+    }
+
+    private DensityBlock peekDensityBlock(int bx, int bz) {
+        long key = (((long) bx) << 32) | (bz & 0xFFFFFFFFL);
+        int l1Slot = (bx & DENS_L1_MASK) | ((bz & DENS_L1_MASK) << 2);
+        DensityBlock b = this.densL1[l1Slot];
+        if (b != null && b.key == key) {
+            return b;
+        }
+        if (this.sharedDensL2 != null) {
+            b = this.sharedDensL2.get((bx & DENS_L2_MASK) | ((bz & DENS_L2_MASK) << 4));
+            if (b != null && b.key == key) {
+                this.densL1[l1Slot] = b;
+                return b;
+            }
+        }
+        return null;
+    }
+
+    private DensityBlock getOrBuildDensityBlock(int bx, int bz) {
+        long key = (((long) bx) << 32) | (bz & 0xFFFFFFFFL);
+        int l1Slot = (bx & DENS_L1_MASK) | ((bz & DENS_L1_MASK) << 2);
+        DensityBlock b = this.densL1[l1Slot];
+        if (b != null && b.key == key) {
+            return b;
+        }
+        int l2Slot = (bx & DENS_L2_MASK) | ((bz & DENS_L2_MASK) << 4);
+        if (this.sharedDensL2 != null) {
+            b = this.sharedDensL2.get(l2Slot);
+            if (b != null && b.key == key) {
+                this.densL1[l1Slot] = b;
+                return b;
+            }
+        }
+        b = this.buildDensityBlock(bx, bz, key);
+        this.densL1[l1Slot] = b;
+        if (this.sharedDensL2 != null) {
+            this.sharedDensL2.lazySet(l2Slot, b);
+        }
+        return b;
+    }
+
+    private DensityBlock buildDensityBlock(int bx, int bz, long key) {
+        int gx0 = bx << DENS_BLOCK_SHIFT;
+        int gz0 = bz << DENS_BLOCK_SHIFT;
+        int smoothRadius = this.weightHelper.smoothRadius();
+        int gridW = DENS_BLOCK_SIZE + (smoothRadius << 1);
+        int gridArea = gridW * gridW;
+        if (this.genGridScratch.length < gridArea) {
+            this.genGridScratch = new int[gridArea];
+        }
+        int[] genGrid = this.genGridScratch;
+        int g0x = gx0 - smoothRadius;
+        int g0z = gz0 - smoothRadius;
+        for (int ix = 0; ix < gridW; ix++) {
+            int gx = g0x + ix;
+            int rowOff = ix * gridW;
+            for (int iz = 0; iz < gridW; iz++) {
+                genGrid[rowOff + iz] = this.getCachedGenBiome(gx, g0z + iz);
+            }
+        }
+
+        int[] rawBiomes = new int[DENS_BLOCK_AREA];
+        double[] hs = this.blockHeightsScratch;
+        double[] vars = this.blockVarsScratch;
+        for (int ix = 0; ix < DENS_BLOCK_SIZE; ix++) {
+            int inRow = ix * gridW;
+            int centerRow = (ix + smoothRadius) * gridW + smoothRadius;
+            int outRow = ix << DENS_BLOCK_SHIFT;
+            for (int iz = 0; iz < DENS_BLOCK_SIZE; iz++) {
+                int colIdx = outRow + iz;
+                rawBiomes[colIdx] = genGrid[centerRow + iz];
+                this.weightHelper.compute(genGrid, inRow + iz, gridW, hs, vars, colIdx);
+            }
+        }
+
+        double[] depthRaw = this.depthNoise.generateNoiseOctaves(
+                this.blockDepthScratch, gx0, gz0, DENS_BLOCK_SIZE, DENS_BLOCK_SIZE,
+                this.settings.depthNoiseScaleX, this.settings.depthNoiseScaleZ, this.settings.depthNoiseScaleExponent);
+
+        double coordScale = this.settings.coordinateScale;
+        double heightScale = this.settings.heightScale;
+        double mainScaleX = this.settings.coordinateScale / this.settings.mainNoiseScaleX;
+        double mainScaleY = this.settings.heightScale / this.settings.mainNoiseScaleY;
+        double mainScaleZ = this.settings.coordinateScale / this.settings.mainNoiseScaleZ;
+        double[] minReg = this.blockMinScratch;
+        double[] maxReg = this.blockMaxScratch;
+        double[] mainReg = this.blockMainScratch;
+        this.minLimitNoise.generate3D(minReg, gx0, 0, gz0, DENS_BLOCK_SIZE, COLUMN_NODES, DENS_BLOCK_SIZE, coordScale, heightScale, coordScale);
+        this.maxLimitNoise.generate3D(maxReg, gx0, 0, gz0, DENS_BLOCK_SIZE, COLUMN_NODES, DENS_BLOCK_SIZE, coordScale, heightScale, coordScale);
+        this.mainNoise.generate3D(mainReg, gx0, 0, gz0, DENS_BLOCK_SIZE, COLUMN_NODES, DENS_BLOCK_SIZE, mainScaleX, mainScaleY, mainScaleZ);
+
+        double baseSize = this.settings.baseSize;
+        double stretchY = this.settings.stretchY;
+        double lowerScale = this.settings.lowerLimitScale;
+        double upperScale = this.settings.upperLimitScale;
+
+        double[] dens = new double[DENS_BLOCK_AREA * COLUMN_NODES];
+        double[] nodeHeights = new double[DENS_BLOCK_AREA];
+        byte[] maxSolidArr = new byte[DENS_BLOCK_AREA];
+        byte[] minAirArr = new byte[DENS_BLOCK_AREA];
+        int lastNy = COLUMN_NODES - 1;
+
+        for (int colIdx = 0; colIdx < DENS_BLOCK_AREA; colIdx++) {
+            int baseIdx = colIdx * COLUMN_NODES;
+            double variation = vars[colIdx] * 0.9d + 0.1d;
+            double height = (hs[colIdx] * 4.0d - 1.0d) / 8.0d;
+            double d8 = (height + shapeDepth(depthRaw[colIdx]) * 0.2d) * baseSize / 8.0d;
+            double d0Val = baseSize + d8 * 4.0d;
+
+            int highestSolid = -1;
+            int lowestAir = COLUMN_NODES;
+            for (int ny = 0; ny < COLUMN_NODES; ny++) {
+                int idx = baseIdx + ny;
+                double d = evalNodeDensity(minReg[idx], maxReg[idx], mainReg[idx], ny, d0Val, variation, stretchY, lowerScale, upperScale);
+                dens[idx] = d;
+                if (d > 0.0d) {
+                    highestSolid = ny;
+                } else if (lowestAir == COLUMN_NODES) {
+                    lowestAir = ny;
+                }
+            }
+            maxSolidArr[colIdx] = (byte) highestSolid;
+            minAirArr[colIdx] = (byte) lowestAir;
+
+            double h;
+            if (highestSolid < 0) {
+                h = -1000.0d;
+            } else if (highestSolid == lastNy) {
+                h = (lastNy + 1) * GTV_SIZE;
+            } else {
+                double d0 = dens[baseIdx + highestSolid];
+                double d1 = dens[baseIdx + highestSolid + 1];
+                double t = d0 - d1 > 0.0d ? d0 / (d0 - d1) : 0.0d;
+                h = (highestSolid + t) * GTV_SIZE;
+            }
+            nodeHeights[colIdx] = h;
+        }
+        return new DensityBlock(key, dens, nodeHeights, rawBiomes, maxSolidArr, minAirArr);
+    }
+
+    /**
+     * Immutable 16x16 (64x64 blocks) 1:4-lattice density block safely shared across FP2 worker threads and LODs L0..L2.
+     */
+    public static final class DensityBlock {
+        final long key;
+        final double[] density;
+        final double[] heights;
+        final int[] rawBiomes;
+        final byte[] maxSolidNy;
+        final byte[] minAirNy;
+
+        DensityBlock(long key, double[] density, double[] heights, int[] rawBiomes, byte[] maxSolidNy, byte[] minAirNy) {
+            this.key = key;
+            this.density = density;
+            this.heights = heights;
+            this.rawBiomes = rawBiomes;
+            this.maxSolidNy = maxSolidNy;
+            this.minAirNy = minAirNy;
         }
     }
 
@@ -906,6 +1436,10 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
 
     protected static double[] ensureCapacity(double[] arr, int length) {
         return arr.length >= length ? arr : new double[length];
+    }
+
+    protected static double[] ensureExactLength(double[] arr, int length) {
+        return arr.length == length ? arr : new double[length];
     }
 
     protected static int[] ensureCapacity(int[] arr, int length) {

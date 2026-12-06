@@ -59,22 +59,23 @@ public class BOPRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
 
     @Override
     public Optional<? extends Collection<TilePos>> batchGenerationGroup(@NonNull TilePos pos) {
-        if (pos.level() != 0) {
+        int level = pos.level();
+        if (level > 4) {
             return Optional.empty();
         }
-        int minY = this.provider().coordLimits().min(0).y();
-        int maxY = this.provider().coordLimits().max(0).y();
-        if (maxY - minY <= 1) {
+        int minY = this.provider().coordLimits().min(level).y();
+        int maxY = this.provider().coordLimits().max(level).y();
+        if (maxY - minY <= 1 || maxY - minY > 32) {
             return Optional.empty();
         }
         Set<TilePos> out = DirectTilePosAccess.newPositionHashSet();
         for (int y = minY; y < maxY; y++) {
-            TilePos p = new TilePos(0, pos.x(), y, pos.z());
+            TilePos p = new TilePos(level, pos.x(), y, pos.z());
             if (this.provider().coordLimits().contains(p)) {
                 out.add(p);
             }
         }
-        return Optional.of(out);
+        return (out.size() > 1 && out.contains(pos)) ? Optional.of(out) : Optional.empty();
     }
 
     @Override
@@ -91,6 +92,12 @@ public class BOPRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
 
         BOPRoughContext1_12 ctx = this.ctx.get();
         ctx.init(baseX + (CACHE_MIN << level), baseZ + (CACHE_MIN << level), level);
+        int minBlockY = baseY + (CACHE_MIN << level);
+        int maxBlockY = minBlockY + ((CACHE_SIZE - 1) << level);
+        if (ctx.isUniformYRange(minBlockY, maxBlockY) && (level != 0 || !this.hasAnyExactDataNear(baseX, baseY, baseZ))) {
+            tile.extra(0L);
+            return;
+        }
         double[][] densityMap = this.densityMapCache.get();
 
         //water
@@ -105,7 +112,7 @@ public class BOPRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
         }
 
         //terrain + structures + trees/canopy
-        ctx.get3d(densityMap[1], baseY + (CACHE_MIN << level));
+        ctx.get3d(densityMap[1], minBlockY);
 
         this.dualContour(baseX, baseY, baseZ, level, tile, densityMap, ctx);
     }

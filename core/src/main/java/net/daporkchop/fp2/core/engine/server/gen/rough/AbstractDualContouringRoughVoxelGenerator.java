@@ -220,6 +220,21 @@ public abstract class AbstractDualContouringRoughVoxelGenerator<PARAM> extends A
     }
 
     /**
+     * Quick check matching {@link #stitchExactBoundaries}'s early-out: returns {@code true} if any exact terrain
+     * data exists in the 3x3x3 tile neighborhood around a level-0 tile at {@code (baseX, baseY, baseZ)}.
+     */
+    protected boolean hasAnyExactDataNear(int baseX, int baseY, int baseZ) {
+        if (FP2_DEBUG && !fp2().globalConfig().debug().exactGeneration()) {
+            return false;
+        }
+        try (FBlockLevel exactWorld = this.world().exactBlockLevelHolder().worldFor(ExactFBlockLevelHolder.AllowGenerationRequirement.NOT_ALLOWED)) {
+            return exactWorld.containsAnyData(
+                    baseX - T_VOXELS, baseY - T_VOXELS, baseZ - T_VOXELS,
+                    baseX + (T_VOXELS << 1), baseY + (T_VOXELS << 1), baseZ + (T_VOXELS << 1));
+        }
+    }
+
+    /**
      * Overlays exact block types, states, and light levels onto the shared lattice planes/edges/corners of a level-0
      * rough tile wherever an adjacent tile generated via {@code AbstractExactVoxelGenerator}.
      * <p>

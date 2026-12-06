@@ -40,7 +40,6 @@ import net.minecraft.world.border.WorldBorder;
 import net.minecraft.world.storage.WorldInfo;
 import org.apache.commons.lang3.tuple.Pair;
 
-import java.lang.ref.SoftReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -51,7 +50,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Predicate;
 
 import static java.lang.Math.*;
@@ -147,11 +146,21 @@ public final class RCWorldSnapshot1_12 {
     public final int maxNaturalHalfExtent;
     public final int maxDecHalfExtent;
 
-    //Lazy thread-safe voxel grid cache shared across worker threads
+    //Lazy thread-safe voxel grid build lock & shared conflict-free 2D spatial L2 chunk caches across worker threads:
+    //  128x128 = 16384 natural chunks (2048x2048 blocks), 128x64 = 8192 decoration chunks (2048x1024 blocks)
+    private static final int SHARED_NAT_SIDE = 128;
+    private static final int SHARED_NAT_MASK = SHARED_NAT_SIDE - 1;
+    private static final int SHARED_NAT_CACHE_SLOTS = SHARED_NAT_SIDE * SHARED_NAT_SIDE;
+    private static final int SHARED_DEC_X = 128;
+    private static final int SHARED_DEC_Z = 64;
+    private static final int SHARED_DEC_X_MASK = SHARED_DEC_X - 1;
+    private static final int SHARED_DEC_Z_MASK = SHARED_DEC_Z - 1;
+    private static final int SHARED_DEC_CACHE_SLOTS = SHARED_DEC_X * SHARED_DEC_Z;
+
     private final Object gridBuildLock = new Object();
     private final RCStructureVoxelGrid1_12.ReflectionHandles gridReflect;
-    private final ConcurrentHashMap<String, SoftReference<RCStructureVoxelGrid1_12>> gridCache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Boolean> failedGrids = new ConcurrentHashMap<>();
+    private final AtomicReferenceArray<NatCacheEntry> sharedNatCache = new AtomicReferenceArray<>(SHARED_NAT_CACHE_SLOTS);
+    private final AtomicReferenceArray<DecCacheEntry> sharedDecCache = new AtomicReferenceArray<>(SHARED_DEC_CACHE_SLOTS);
 
     /**
      * Attempts to snapshot Recurrent Complex configuration for {@code world}. Returns {@code null} if Recurrent
@@ -276,8 +285,8 @@ public final class RCWorldSnapshot1_12 {
                 this.biomeTopState[id] = this.defaultTopState;
                 this.biomeFillerState[id] = this.defaultFillerState;
             } else {
-                this.biomeTopState[id] = resolveState(registry, b.topBlock, this.defaultTopState);
-                this.biomeFillerState[id] = resolveState(registry, b.fillerBlock, this.defaultFillerState);
+                this.biomeTopState[id] = resolveSurfaceState(registry, b.topBlock, this.defaultTopState);
+                this.biomeFillerState[id] = resolveSurfaceState(registry, b.fillerBlock, this.defaultFillerState);
             }
         }
 
@@ -687,40 +696,97 @@ public final class RCWorldSnapshot1_12 {
     /**
      * Returns the lazily-built, immutable, 3D-mipmapped voxel grid for {@code spec} in either natural/static
      * ({@code isDecoration == false}) or decoration ({@code isDecoration == true}) mode, or {@code null} if invalid.
-     * Thread-safe across all FP2 worker threads.
+     * Thread-safe and lock-free on the common cached path.
      */
     public RCStructureVoxelGrid1_12 getOrBuildGrid(@NonNull StructureSpec spec, boolean isDecoration) {
-        String key = isDecoration ? (spec.id + "#dec") : spec.id;
-        SoftReference<RCStructureVoxelGrid1_12> ref = this.gridCache.get(key);
-        RCStructureVoxelGrid1_12 grid = ref != null ? ref.get() : null;
+        RCStructureVoxelGrid1_12 grid = isDecoration ? spec.cachedGridDecoration : spec.cachedGridNatural;
         if (grid != null) {
             return grid;
         }
-        if (this.failedGrids.containsKey(key)) {
+        if (isDecoration ? spec.failedGridDecoration : spec.failedGridNatural) {
             return null;
         }
         synchronized (this.gridBuildLock) {
-            ref = this.gridCache.get(key);
-            grid = ref != null ? ref.get() : null;
+            grid = isDecoration ? spec.cachedGridDecoration : spec.cachedGridNatural;
             if (grid != null) {
                 return grid;
             }
-            if (this.failedGrids.containsKey(key)) {
+            if (isDecoration ? spec.failedGridDecoration : spec.failedGridNatural) {
                 return null;
             }
             try {
                 grid = RCStructureVoxelGrid1_12.buildFromStructure(spec.rcStructure, this.registry, this.gridReflect, isDecoration);
                 if (grid != null && grid.hasAnyEffect) {
-                    this.gridCache.put(key, new SoftReference<>(grid));
+                    if (isDecoration) {
+                        spec.cachedGridDecoration = grid;
+                    } else {
+                        spec.cachedGridNatural = grid;
+                    }
                     return grid;
                 }
-                this.failedGrids.put(key, Boolean.TRUE);
+                if (isDecoration) {
+                    spec.failedGridDecoration = true;
+                } else {
+                    spec.failedGridNatural = true;
+                }
                 return null;
             } catch (Throwable t) {
                 FP2Core.fp2().log().warn("Failed to build Recurrent Complex rough voxel grid for '%s'", t, spec.id);
-                this.failedGrids.put(key, Boolean.TRUE);
+                if (isDecoration) {
+                    spec.failedGridDecoration = true;
+                } else {
+                    spec.failedGridNatural = true;
+                }
                 return null;
             }
+        }
+    }
+
+    RCRoughStructures1_12.ResolvedStructure[] getSharedNatural(int cx, int cz, long chunkKey, int spawnX, int spawnZ) {
+        NatCacheEntry e = this.sharedNatCache.get((cx & SHARED_NAT_MASK) | ((cz & SHARED_NAT_MASK) << 7));
+        if (e != null && e.chunkKey == chunkKey && e.spawnX == spawnX && e.spawnZ == spawnZ) {
+            return e.structures;
+        }
+        return null;
+    }
+
+    void putSharedNatural(int cx, int cz, long chunkKey, int spawnX, int spawnZ, RCRoughStructures1_12.ResolvedStructure[] structures) {
+        this.sharedNatCache.lazySet((cx & SHARED_NAT_MASK) | ((cz & SHARED_NAT_MASK) << 7), new NatCacheEntry(chunkKey, spawnX, spawnZ, structures));
+    }
+
+    RCRoughStructures1_12.ResolvedStructure[] getSharedDecoration(int cx, int cz, long chunkKey) {
+        DecCacheEntry e = this.sharedDecCache.get((cx & SHARED_DEC_X_MASK) | ((cz & SHARED_DEC_Z_MASK) << 7));
+        if (e != null && e.chunkKey == chunkKey) {
+            return e.structures;
+        }
+        return null;
+    }
+
+    void putSharedDecoration(int cx, int cz, long chunkKey, RCRoughStructures1_12.ResolvedStructure[] structures) {
+        this.sharedDecCache.lazySet((cx & SHARED_DEC_X_MASK) | ((cz & SHARED_DEC_Z_MASK) << 7), new DecCacheEntry(chunkKey, structures));
+    }
+
+    private static final class NatCacheEntry {
+        final long chunkKey;
+        final int spawnX;
+        final int spawnZ;
+        final RCRoughStructures1_12.ResolvedStructure[] structures;
+
+        NatCacheEntry(long chunkKey, int spawnX, int spawnZ, RCRoughStructures1_12.ResolvedStructure[] structures) {
+            this.chunkKey = chunkKey;
+            this.spawnX = spawnX;
+            this.spawnZ = spawnZ;
+            this.structures = structures;
+        }
+    }
+
+    private static final class DecCacheEntry {
+        final long chunkKey;
+        final RCRoughStructures1_12.ResolvedStructure[] structures;
+
+        DecCacheEntry(long chunkKey, RCRoughStructures1_12.ResolvedStructure[] structures) {
+            this.chunkKey = chunkKey;
+            this.structures = structures;
         }
     }
 
@@ -944,6 +1010,17 @@ public final class RCWorldSnapshot1_12 {
         return null;
     }
 
+    private static int resolveSurfaceState(FGameRegistry registry, IBlockState state, int fallback) {
+        if (state == null) {
+            return fallback;
+        }
+        if (state.getBlock() == Blocks.ICE) {
+            state = Blocks.PACKED_ICE.getDefaultState();
+        }
+        int id = registry.state2id(state);
+        return id > 0 ? id : fallback;
+    }
+
     private static int resolveState(FGameRegistry registry, IBlockState state, int fallback) {
         if (state == null) {
             return fallback;
@@ -964,6 +1041,10 @@ public final class RCWorldSnapshot1_12 {
         public final boolean rotatable;
         public final boolean mirrorable;
         public final boolean blocking;
+        volatile RCStructureVoxelGrid1_12 cachedGridNatural;
+        volatile RCStructureVoxelGrid1_12 cachedGridDecoration;
+        volatile boolean failedGridNatural;
+        volatile boolean failedGridDecoration;
 
         StructureSpec(String id, Object rcStructure, int sizeX, int sizeY, int sizeZ, boolean rotatable, boolean mirrorable, boolean blocking) {
             this.id = id;
@@ -1010,9 +1091,18 @@ public final class RCWorldSnapshot1_12 {
 
     public static final class BiomeNaturalSelector {
         public final NaturalCategoryBucket[] categories;
+        public final boolean usesDistanceMultiplier;
 
         BiomeNaturalSelector(NaturalCategoryBucket[] categories) {
             this.categories = categories;
+            boolean usesDist = false;
+            for (int i = 0; i < categories.length; i++) {
+                if (categories[i].spawnDistanceMultiplier != 0.0f) {
+                    usesDist = true;
+                    break;
+                }
+            }
+            this.usesDistanceMultiplier = usesDist;
         }
     }
 

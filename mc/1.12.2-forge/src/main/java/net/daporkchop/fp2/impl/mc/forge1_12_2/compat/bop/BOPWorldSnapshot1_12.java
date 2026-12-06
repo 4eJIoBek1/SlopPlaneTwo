@@ -50,6 +50,7 @@ import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
  * Immutable snapshot of Biomes O' Plenty world settings, per-biome terrain parameters, surface block IDs,
@@ -133,6 +134,9 @@ public final class BOPWorldSnapshot1_12 {
     public final boolean[] snowEnabled;
     public final float[] defaultTemp;
     public final byte[] mesaKind; //0 = non-mesa, 1 = mesa, 2 = wooded mesa (MESA_ROCK)
+
+    //Shared lock-free 16x16 L2 cache of 16x16 1:4-lattice density blocks across worker threads (1024x1024 world blocks)
+    final AtomicReferenceArray<BOPRoughContext1_12.DensityBlock> sharedDensL2 = new AtomicReferenceArray<>(BOPRoughContext1_12.DENS_L2_SLOTS);
 
     public BOPWorldSnapshot1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, @NonNull Object chunkGenerator) throws Exception {
         this.seed = world.getSeed();
@@ -300,6 +304,7 @@ public final class BOPWorldSnapshot1_12 {
             int topId;
             int fillerId;
             int seaFloorId;
+            boolean isSurfaceIce = false;
 
             //Guard against vanilla biomes that mutate their singleton topBlock/fillerBlock during chunk generation
             if (biome instanceof BiomeHills || biome instanceof BiomeSavannaMutated) {
@@ -323,19 +328,20 @@ public final class BOPWorldSnapshot1_12 {
                 }
                 IBlockState seaFloor = readFieldIfPresent(biome, "seaFloorBlock", IBlockState.class);
 
-                topId = resolveStateId(registry, top, this.stoneStateId);
-                fillerId = resolveStateId(registry, filler, top != null ? topId : this.stoneStateId);
+                isSurfaceIce = top != null && (top.getBlock() == Blocks.ICE || top.getBlock() == Blocks.PACKED_ICE);
+                topId = resolveSurfaceStateId(registry, top, this.stoneStateId);
+                fillerId = resolveSurfaceStateId(registry, filler, top != null ? topId : this.stoneStateId);
                 if (top == null && filler != null) {
                     topId = fillerId;
                 }
-                seaFloorId = resolveStateId(registry, seaFloor, fillerId);
+                seaFloorId = resolveSurfaceStateId(registry, seaFloor, fillerId);
             }
 
             this.topStateId[fp2Id] = topId;
             this.fillerStateId[fp2Id] = fillerId;
             this.seaFloorStateId[fp2Id] = seaFloorId;
             //ChunkGeneratorOverworldBOP requires rainfall > 0.01f to place snow, and snow cannot sit on glacier ice
-            this.canSnow[fp2Id] = biome.getRainfall() > 0.01f && topId != this.states.ice;
+            this.canSnow[fp2Id] = biome.getRainfall() > 0.01f && !isSurfaceIce;
             this.snowEnabled[fp2Id] = biome.getEnableSnow();
             this.defaultTemp[fp2Id] = biome.getDefaultTemperature();
             if (biome instanceof BiomeMesa) {
@@ -559,6 +565,19 @@ public final class BOPWorldSnapshot1_12 {
             return rawId;
         }
         return this.defaultVanillaBiomeId;
+    }
+
+    private static int resolveSurfaceStateId(FGameRegistry registry, IBlockState state, int fallback) {
+        if (state == null) {
+            return fallback;
+        }
+        //Translucent ice on LOD terrain surfaces lets the sky bleed through and flickers in the transparent pass
+        //  (e.g. BOP Glacier biome); substitute opaque packed ice.
+        if (state.getBlock() == Blocks.ICE) {
+            state = Blocks.PACKED_ICE.getDefaultState();
+        }
+        int id = registry.state2id(state);
+        return id > 0 ? id : fallback;
     }
 
     private static int resolveStateId(FGameRegistry registry, IBlockState state, int fallback) {

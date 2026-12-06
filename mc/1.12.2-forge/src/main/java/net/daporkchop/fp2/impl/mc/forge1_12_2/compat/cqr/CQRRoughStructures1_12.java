@@ -58,9 +58,9 @@ public final class CQRRoughStructures1_12 {
     private static final int TREE_EXCLUSION_PAD = 2;
 
     //Direct-mapped per-context caches (power of two)
-    private static final int SEL_CACHE_SLOTS = 256;
+    private static final int SEL_CACHE_SLOTS = 1024;
     private static final int SEL_CACHE_MASK = SEL_CACHE_SLOTS - 1;
-    private static final int INST_CACHE_SLOTS = 128;
+    private static final int INST_CACHE_SLOTS = 512;
     private static final int INST_CACHE_MASK = INST_CACHE_SLOTS - 1;
 
     private static final Rotation[] ROTATIONS = Rotation.values();

@@ -63,27 +63,28 @@ public class EndRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
         WorldServer worldServer = (WorldServer) world.implLevel();
         this.cqrSnapshot = CQRWorldSnapshot1_12.tryCreate(this.registry(), worldServer);
         this.rcSnapshot = RCWorldSnapshot1_12.tryCreate(this.registry(), worldServer);
-        this.ctx = Cached.threadLocal(() -> new EndRoughContext1_12(this.registry(), worldServer, CACHE_SIZE, this.cqrSnapshot, this.rcSnapshot), ReferenceStrength.WEAK);
+        this.ctx = Cached.threadLocal(() -> new EndRoughContext1_12(this.registry(), worldServer, CACHE_SIZE, this.cqrSnapshot, this.rcSnapshot), ReferenceStrength.SOFT);
     }
 
     @Override
     public Optional<? extends Collection<TilePos>> batchGenerationGroup(@NonNull TilePos pos) {
-        if (pos.level() != 0) {
+        int level = pos.level();
+        if (level > 4) {
             return Optional.empty();
         }
-        int minY = this.provider().coordLimits().min(0).y();
-        int maxY = this.provider().coordLimits().max(0).y(); //exclusive
-        if (maxY - minY <= 1) {
+        int minY = this.provider().coordLimits().min(level).y();
+        int maxY = this.provider().coordLimits().max(level).y(); //exclusive
+        if (maxY - minY <= 1 || maxY - minY > 32) {
             return Optional.empty();
         }
         Set<TilePos> out = DirectTilePosAccess.newPositionHashSet();
         for (int y = minY; y < maxY; y++) {
-            TilePos p = new TilePos(0, pos.x(), y, pos.z());
+            TilePos p = new TilePos(level, pos.x(), y, pos.z());
             if (this.provider().coordLimits().contains(p)) {
                 out.add(p);
             }
         }
-        return Optional.of(out);
+        return (out.size() > 1 && out.contains(pos)) ? Optional.of(out) : Optional.empty();
     }
 
     @Override
