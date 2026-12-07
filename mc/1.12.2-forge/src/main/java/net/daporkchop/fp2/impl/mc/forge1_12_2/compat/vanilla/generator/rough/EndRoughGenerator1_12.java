@@ -45,14 +45,15 @@ import static net.daporkchop.fp2.core.engine.EngineConstants.*;
 /**
  * Rough voxel generator for the vanilla End ({@code ChunkGeneratorEnd}).
  * <p>
- * Emulates vanilla's island density directly at coarse resolution. There is no water in the End, so both
- * density layers carry the same block density (a flat air layer would produce degenerate zero gradients).
- * Structures (obsidian spikes, chorus plants, end cities/gateways, the central island bedrock fountain)
- * are intentionally ignored - only the end stone body of the islands is reproduced.
+ * Emulates vanilla's island density directly at coarse resolution and overlays deterministic vanilla End Cities
+ * (when map features are enabled). There is no water in the End, so both density layers carry the same block
+ * density (a flat air layer would produce degenerate zero gradients). Other minor features (obsidian spikes,
+ * chorus plants, end gateways, the central island bedrock fountain) are intentionally ignored.
  *
  * @author DaPorkchop_
  */
 public class EndRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGenerator<EndRoughContext1_12> {
+    protected final EndRoughStructures1_12.Templates endCityTemplates;
     protected final CQRWorldSnapshot1_12 cqrSnapshot;
     protected final RCWorldSnapshot1_12 rcSnapshot;
     protected final Cached<EndRoughContext1_12> ctx;
@@ -61,9 +62,13 @@ public class EndRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
         super(world, provider);
 
         WorldServer worldServer = (WorldServer) world.implLevel();
+        this.endCityTemplates = worldServer.getWorldInfo().isMapFeaturesEnabled()
+                ? EndRoughStructures1_12.loadTemplates(this.registry())
+                : null;
         this.cqrSnapshot = CQRWorldSnapshot1_12.tryCreate(this.registry(), worldServer);
         this.rcSnapshot = RCWorldSnapshot1_12.tryCreate(this.registry(), worldServer);
-        this.ctx = Cached.threadLocal(() -> new EndRoughContext1_12(this.registry(), worldServer, CACHE_SIZE, this.cqrSnapshot, this.rcSnapshot), ReferenceStrength.SOFT);
+        this.ctx = Cached.threadLocal(() -> new EndRoughContext1_12(
+                this.registry(), worldServer, CACHE_SIZE, this.cqrSnapshot, this.rcSnapshot, this.endCityTemplates), ReferenceStrength.SOFT);
     }
 
     @Override

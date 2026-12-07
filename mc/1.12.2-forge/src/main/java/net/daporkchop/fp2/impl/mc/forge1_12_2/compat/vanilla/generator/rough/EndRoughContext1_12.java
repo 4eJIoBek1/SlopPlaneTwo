@@ -32,6 +32,8 @@ import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.FastRegistry;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.BiomeHelper;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.biome.IBiomeProvider;
 import net.minecraft.init.Biomes;
+import net.minecraft.util.Rotation;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.gen.NoiseGeneratorOctaves;
@@ -47,8 +49,9 @@ import static net.daporkchop.lib.common.math.PMath.floorI;
  * Holds the initialized state for a vanilla {@code ChunkGeneratorEnd} emulation context.
  * <p>
  * Not thread-safe. End generation is much simpler than the overworld: a single fixed biome, no water, no
- * blending, just 3D density on an 8x4-block grid plus the island falloff function. Structures (obsidian spikes,
- * chorus plants, end cities/gateways) are intentionally ignored.
+ * blending, just 3D density on an 8x4-block grid plus the island falloff function and deterministic vanilla
+ * End Cities (via {@link EndRoughStructures1_12}). Minor features (obsidian spikes, chorus plants, end gateways)
+ * are intentionally ignored.
  * <p>
  * Like {@link VanillaRoughContext1_12}, this uses own {@link NoiseGeneratorOctaves} instances created with the
  * world seed in exactly the same order as the vanilla constructor, avoiding all private field access.
@@ -76,6 +79,7 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
 
     protected final FGameRegistry registry;
     protected final FExtendedStateRegistryData extStateData;
+    protected final EndRoughStructures1_12 endCities;
     protected final CQRRoughStructures1_12 cqrStructures;
     protected final RCRoughStructures1_12 rcStructures;
     protected final int skyBiomeId;
@@ -97,6 +101,10 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
     protected double[] arRegion = new double[0];
     protected double[] brRegion = new double[0];
     protected final double[] colBuf = new double[COLUMN_NODES]; //scratch for a single column of octave noise
+    protected final double[] cityPnrBuf = new double[3 * COLUMN_NODES * 3]; //scratch for exact vanilla MapGenEndCity Y check
+    protected final double[] cityArBuf = new double[3 * COLUMN_NODES * 3];
+    protected final double[] cityBrBuf = new double[3 * COLUMN_NODES * 3];
+    protected final double[] cityDensityBuf = new double[3 * COLUMN_NODES * 3];
     protected int regionNX;
     protected int regionNY;
     protected int regionNZ;
@@ -111,23 +119,39 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
     protected int level = -1;
 
     public EndRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size) {
-        this(registry, world, size, null, null);
+        this(registry, world, size, null, null, null);
     }
 
     public EndRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size, CQRWorldSnapshot1_12 cqrSnapshot) {
-        this(registry, world, size, cqrSnapshot, null);
+        this(registry, world, size, cqrSnapshot, null, null);
     }
 
     public EndRoughContext1_12(@NonNull FGameRegistry registry, @NonNull WorldServer world, int size, CQRWorldSnapshot1_12 cqrSnapshot, RCWorldSnapshot1_12 rcSnapshot) {
+        this(registry, world, size, cqrSnapshot, rcSnapshot, null);
+    }
+
+    public EndRoughContext1_12(
+            @NonNull FGameRegistry registry,
+            @NonNull WorldServer world,
+            int size,
+            CQRWorldSnapshot1_12 cqrSnapshot,
+            RCWorldSnapshot1_12 rcSnapshot,
+            EndRoughStructures1_12.Templates endCityTemplates) {
         this.size = size;
         this.biomes = new int[this.size * this.size];
 
         this.registry = registry;
         this.extStateData = registry.extendedStateRegistryData();
+        boolean mapFeatures = world.getWorldInfo().isMapFeaturesEnabled();
+        this.endCities = (mapFeatures && endCityTemplates != null)
+                ? new EndRoughStructures1_12(world.getSeed(), true, endCityTemplates)
+                : null;
         this.cqrStructures = cqrSnapshot != null ? new CQRRoughStructures1_12(cqrSnapshot, 2) : null;
         this.rcStructures = rcSnapshot != null ? new RCRoughStructures1_12(rcSnapshot, 2) : null;
         this.skyBiomeId = Biome.getIdForBiome(Biomes.SKY);
-        this.stateOverride = (cqrSnapshot != null || rcSnapshot != null) ? new int[this.size * this.size * this.size] : null;
+        this.stateOverride = (this.endCities != null || cqrSnapshot != null || rcSnapshot != null)
+                ? new int[this.size * this.size * this.size]
+                : null;
 
         this.biomeProvider = BiomeHelper.from(world.getBiomeProvider());
 
@@ -180,8 +204,11 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
             }
         }
 
-        if (this.cqrStructures != null || this.rcStructures != null) {
+        if (this.endCities != null || this.cqrStructures != null || this.rcStructures != null) {
             int spanBlocks = (this.size - 1) << level;
+            if (this.endCities != null) {
+                this.endCities.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
+            }
             if (this.cqrStructures != null) {
                 this.cqrStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
             }
@@ -304,6 +331,144 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
             }
         }
         return (float) f2;
+    }
+
+    /**
+     * Exact vanilla {@code ChunkGeneratorEnd.isIslandChunk(chunkX, chunkZ)}.
+     */
+    public boolean isVanillaIslandChunk(int chunkX, int chunkZ) {
+        return (long) chunkX * (long) chunkX + (long) chunkZ * (long) chunkZ > 4096L
+                && this.getVanillaIslandHeightValue(chunkX, chunkZ, 1, 1) >= 0.0f;
+    }
+
+    /**
+     * Exact vanilla {@code ChunkGeneratorEnd.getIslandHeightValue(int, int, int, int)} using float arithmetic
+     * and {@code (double) -0.9f} threshold so End City placement matches vanilla on borderline islands.
+     */
+    protected float getVanillaIslandHeightValue(int chunkX, int chunkZ, int gx, int gz) {
+        float f = (float) (chunkX * 2 + gx);
+        float f1 = (float) (chunkZ * 2 + gz);
+        float f2 = 100.0f - MathHelper.sqrt(f * f + f1 * f1) * 8.0f;
+        if (f2 > 80.0f) {
+            f2 = 80.0f;
+        }
+        if (f2 < -100.0f) {
+            f2 = -100.0f;
+        }
+
+        for (int i = -12; i <= 12; i++) {
+            for (int j = -12; j <= 12; j++) {
+                long k = (long) chunkX + i;
+                long l = (long) chunkZ + j;
+                if (k * k + l * l > 4096L && this.islandNoise.getValue((double) k, (double) l) < (double) -0.9f) {
+                    float f3 = (MathHelper.abs((float) k) * 3439.0f + MathHelper.abs((float) l) * 147.0f) % 13.0f + 9.0f;
+                    f = (float) (gx - i * 2);
+                    f1 = (float) (gz - j * 2);
+                    float f4 = 100.0f - MathHelper.sqrt(f * f + f1 * f1) * f3;
+                    if (f4 > 80.0f) {
+                        f4 = 80.0f;
+                    }
+                    if (f4 < -100.0f) {
+                        f4 = -100.0f;
+                    }
+                    if (f4 > f2) {
+                        f2 = f4;
+                    }
+                }
+            }
+        }
+        return f2;
+    }
+
+    /**
+     * Exact vanilla {@code MapGenEndCity.getYPosForStructure(chunkX, chunkZ, endProvider)} without allocating
+     * a {@code ChunkPrimer}. Reproduces vanilla 1.12.2's {@code ChunkPrimer.findGroundBlockIdx(x, z)}
+     * (which scans column {@code (x, z + 1)} due to {@code + 255 + y} indexing and returns {@code y + 1}).
+     */
+    public int getVanillaEndCityYPos(int chunkX, int chunkZ, @NonNull Rotation rotation) {
+        this.perlinNoise1.generateNoiseOctaves(this.cityPnrBuf, chunkX * 2, 0, chunkZ * 2, 3, COLUMN_NODES, 3, MAIN_XZ, MAIN_Y, MAIN_XZ);
+        this.lperlinNoise1.generateNoiseOctaves(this.cityArBuf, chunkX * 2, 0, chunkZ * 2, 3, COLUMN_NODES, 3, NOISE_XZ, NOISE_Y, NOISE_XZ);
+        this.lperlinNoise2.generateNoiseOctaves(this.cityBrBuf, chunkX * 2, 0, chunkZ * 2, 3, COLUMN_NODES, 3, NOISE_XZ, NOISE_Y, NOISE_XZ);
+
+        int k = 0;
+        for (int l = 0; l < 3; l++) {
+            for (int i1 = 0; i1 < 3; i1++) {
+                float f = this.getVanillaIslandHeightValue(chunkX, chunkZ, l, i1);
+                for (int j1 = 0; j1 < COLUMN_NODES; j1++, k++) {
+                    double d2 = this.cityArBuf[k] / 512.0d;
+                    double d3 = this.cityBrBuf[k] / 512.0d;
+                    double d5 = (this.cityPnrBuf[k] / 10.0d + 1.0d) / 2.0d;
+                    double d4 = d5 < 0.0d ? d2 : (d5 > 1.0d ? d3 : d2 + (d3 - d2) * d5);
+                    d4 -= 8.0d;
+                    d4 += (double) f;
+                    if (j1 > 14) {
+                        double d6 = (float) (j1 - 14) / 64.0f;
+                        d6 = MathHelper.clamp(d6, 0.0d, 1.0d);
+                        d4 = d4 * (1.0d - d6) + -3000.0d * d6;
+                    }
+                    if (j1 < 8) {
+                        double d7 = (float) (8 - j1) / 7.0f;
+                        d4 = d4 * (1.0d - d7) + -30.0d * d7;
+                    }
+                    this.cityDensityBuf[k] = d4;
+                }
+            }
+        }
+
+        int dx = 5;
+        int dz = 5;
+        if (rotation == Rotation.CLOCKWISE_90) {
+            dx = -5;
+        } else if (rotation == Rotation.CLOCKWISE_180) {
+            dx = -5;
+            dz = -5;
+        } else if (rotation == Rotation.COUNTERCLOCKWISE_90) {
+            dz = -5;
+        }
+
+        int y00 = findVanillaEndGroundIdx(this.cityDensityBuf, 7, 7);
+        int y01 = findVanillaEndGroundIdx(this.cityDensityBuf, 7, 7 + dz);
+        int y10 = findVanillaEndGroundIdx(this.cityDensityBuf, 7 + dx, 7);
+        int y11 = findVanillaEndGroundIdx(this.cityDensityBuf, 7 + dx, 7 + dz);
+        return Math.min(Math.min(y00, y01), Math.min(y10, y11));
+    }
+
+    private static int findVanillaEndGroundIdx(double[] buf, int x, int z) {
+        //Vanilla 1.12.2 ChunkPrimer.findGroundBlockIdx(x, z) indexes (x<<12 | z<<8) + 255 + y for y=255..0,
+        //  which for y=1..255 reads column (x, z + 1) at actualY = y - 1 and returns y (= actualY + 1).
+        int cz = z + 1;
+        int i1 = x >> 3;
+        int i2 = x & 7;
+        int j1 = cz >> 3;
+        int j2 = cz & 7;
+        int idx00 = ((i1 + 0) * 3 + j1 + 0) * COLUMN_NODES;
+        int idx01 = ((i1 + 0) * 3 + j1 + 1) * COLUMN_NODES;
+        int idx10 = ((i1 + 1) * 3 + j1 + 0) * COLUMN_NODES;
+        int idx11 = ((i1 + 1) * 3 + j1 + 1) * COLUMN_NODES;
+
+        for (int k1 = 31; k1 >= 0; k1--) {
+            double d1 = buf[idx00 + k1];
+            double d2 = buf[idx01 + k1];
+            double d3 = buf[idx10 + k1];
+            double d4 = buf[idx11 + k1];
+            double d5 = (buf[idx00 + k1 + 1] - d1) * 0.25d;
+            double d6 = (buf[idx01 + k1 + 1] - d2) * 0.25d;
+            double d7 = (buf[idx10 + k1 + 1] - d3) * 0.25d;
+            double d8 = (buf[idx11 + k1 + 1] - d4) * 0.25d;
+            for (int l1 = 3; l1 >= 0; l1--) {
+                double c00 = d1 + d5 * l1;
+                double c01 = d2 + d6 * l1;
+                double c10 = d3 + d7 * l1;
+                double c11 = d4 + d8 * l1;
+                double d10 = c00 + (c10 - c00) * 0.125d * i2;
+                double d11 = c01 + (c11 - c01) * 0.125d * i2;
+                double d15 = d10 + (d11 - d10) * 0.125d * j2;
+                if (d15 > 0.0d) {
+                    return (k1 << 2) + l1 + 1;
+                }
+            }
+        }
+        return 0;
     }
 
     /**
@@ -465,13 +630,17 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
             }
         }
 
+        boolean needEndCities = this.endCities != null && this.endCities.overlapsY(minBlockY, minBlockY + spanBlocks);
         boolean needCqr = this.cqrStructures != null && this.cqrStructures.overlapsY(minBlockY, minBlockY + spanBlocks);
         boolean needRc = this.rcStructures != null && this.rcStructures.overlapsY(minBlockY, minBlockY + spanBlocks);
-        if (this.stateOverride != null && (needCqr || needRc)) {
+        if (this.stateOverride != null && (needEndCities || needCqr || needRc)) {
             Arrays.fill(this.stateOverride, 0);
             this.hasStateOverrides = true;
             this.hasEmissive = (needCqr && this.cqrStructures.hasEmissive())
                     || (needRc && this.rcStructures.hasEmissive());
+            if (needEndCities) {
+                this.endCities.applyStructures(out, this.stateOverride, minBlockX, minBlockY, minBlockZ, level, size);
+            }
             if (needCqr) {
                 this.cqrStructures.applyStructures(out, this.stateOverride, null, null, minBlockX, minBlockY, minBlockZ, level, size);
             }
