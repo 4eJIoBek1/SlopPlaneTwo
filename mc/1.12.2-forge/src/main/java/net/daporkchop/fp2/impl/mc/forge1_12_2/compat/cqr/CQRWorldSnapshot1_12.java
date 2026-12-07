@@ -511,6 +511,17 @@ public final class CQRWorldSnapshot1_12 {
             }
         }
 
+        //Structures with spawnLimit >= 0 (e.g. TheFinalPlace with spawnLimit=1) depend on live chunk generation order;
+        //keep them in grid selection as KIND_OTHER for exact RNG weights, but do not render them in stateless rough tiles.
+        int spawnLimit = (Integer) dRef.getSpawnLimit.invoke(raw);
+        if (spawnLimit >= 0) {
+            return new DungeonSpec(
+                    name, KIND_OTHER, raw, weight, chance, validBiomes, behindWall,
+                    structMask, structCheckRadius, treatWaterAsAir, underGroundOffset, fixedY, yOffsetMin, yOffsetMax,
+                    false, supportBlockId, supportTopBlockId, false, 0,
+                    16, null, false, null, null, null);
+        }
+
         String clsName = raw.getClass().getName();
         if (CLS_TEMPLATE_SURFACE.equals(clsName)) {
             File folder = (File) raw.getClass().getMethod("getStructureFolderPath").invoke(raw);
@@ -1014,6 +1025,7 @@ public final class CQRWorldSnapshot1_12 {
         final Method isValidDim;
         final Method getWeight;
         final Method getChance;
+        final Method getSpawnLimit;
         final Method isValidBiome;
         final Method doesSpawnOnlyBehindWall;
         final Method getLockedPositions;
@@ -1037,6 +1049,7 @@ public final class CQRWorldSnapshot1_12 {
             this.isValidDim = cls.getMethod("isValidDim", int.class);
             this.getWeight = cls.getMethod("getWeight");
             this.getChance = cls.getMethod("getChance");
+            this.getSpawnLimit = cls.getMethod("getSpawnLimit");
             this.isValidBiome = cls.getMethod("isValidBiome", Biome.class);
             this.doesSpawnOnlyBehindWall = cls.getMethod("doesSpawnOnlyBehindWall");
             this.getLockedPositions = cls.getMethod("getLockedPositions");
