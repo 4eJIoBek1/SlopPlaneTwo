@@ -18,12 +18,15 @@ The name is in reference to [Foghrye4's CWGFarPlaneView](https://www.curseforge.
 ## Supported Versions & Mod Compatibility
 
 - **Minecraft 1.12.2 — Forge** *(Cleanroom also works — tested on Cleanroom 0.7.16-alpha / Java 25 + LWJGL 3; MixinBooter is already built into Cleanroom)*
-  - **Supported Mod APIs / Integrations:** Minecraft Forge, Cleanroom, MixinBooter, Cubic Chunks, Cubic World Gen, OptiFine, Biomes O' Plenty, IndustrialCraft 2, Valkyrien Skies 1
+  - **Supported Mod APIs / Integrations:** Minecraft Forge, Cleanroom, MixinBooter, Cubic Chunks, Cubic World Gen, OptiFine, Biomes O' Plenty, IndustrialCraft 2, Valkyrien Skies 1, Chocolate Quest Repoured, Recurrent Complex, Alfheim
   - **Tested Mods:**
     - [OptiFine](https://optifine.net/) (`1.12.2_HD_U_G5`, including shader packs)
     - [Cubic Chunks](https://github.com/OpenCubicChunks/CubicChunks)
     - [Cubic World Gen](https://github.com/OpenCubicChunks/CubicWorldGen)
-    - [Biomes O' Plenty](https://www.curseforge.com/minecraft/mc-mods/biomes-o-plenty) (`1.12.2-7.0.1.2445`, Overworld `BIOMESOP` rough generator + biome fog compat)
+    - [Biomes O' Plenty](https://www.curseforge.com/minecraft/mc-mods/biomes-o-plenty) (`1.12.2-7.0.1.2445`, Overworld `BIOMESOP` rough generator + biome/boss fog compat)
+    - [Chocolate Quest Repoured](https://www.curseforge.com/minecraft/mc-mods/cqrepoured) (`1.12.2-2.8.0B`, rough dungeon prediction in Overworld/BOP + Abyss Walker King boss fog compat; occasional false-positive or missing rough structures may occur where exact generation is affected by caves/ravines/other mods)
+    - [Recurrent Complex](https://www.curseforge.com/minecraft/mc-mods/reccomplex) (`1.4.8.7`, rough structure, maze, and custom tree prediction + `TransformerRuins` decay; occasional false-positive or missing rough structures may occur due to live chunk order, caves/lakes, or overlapping structures from other mods)
+    - [Alfheim](https://www.curseforge.com/minecraft/mc-mods/alfheim-lighting-engine) (`1.6`, Nether chunk lighting compatibility)
     - [IndustrialCraft 2](https://www.curseforge.com/minecraft/mc-mods/industrial-craft) (`2.8.221-ex112`, `ic2:te` TileEntity LOD state resolution, all cable/pipe variants, CF foam/walls)
     - [Valkyrien Skies 1](https://github.com/ValkyrienSkies) (`valkyrienskies 1.1.7`, `vs_world 1.0.0`, `vs_control 1.1.1` — shipyard chunk isolation, biome array NPE fix, translucent/stencil render ordering, LOD visibility filtering for non-cube/TESR blocks)
 

@@ -200,6 +200,11 @@ public class FP2Vanilla1_12 {
             this.cachedFoggyScaleSum = foggyScaleSum;
         }
 
+        private static void applyLinearFog(int fogMode, double end, double scale) {
+            GL11.glFogf(GL11.GL_FOG_START, fogMode < 0 ? 0.0f : (float) (end * scale));
+            GL11.glFogf(GL11.GL_FOG_END, (float) end);
+        }
+
         @SubscribeEvent(priority = EventPriority.LOWEST)
         public void onRenderFog(EntityViewRenderEvent.RenderFogEvent event) {
             if (event.getState().getMaterial().isLiquid()) {
@@ -213,30 +218,42 @@ public class FP2Vanilla1_12 {
                 return;
             }
             ensureBopLookup();
-            if (bopBiomeClass == null) {
-                return;
-            }
-
             World world = entity.world;
             int playerX = MathHelper.floor(entity.posX);
             int playerZ = MathHelper.floor(entity.posZ);
-            // Note: do NOT bail out on world.provider.doesXZShowFog(playerX, playerZ) (always true in the Nether):
-            // BOP's FogEventHandler runs in the Nether too and still suffers from float ULP overflow on weightBiomeFog
-            // when FP2 sets a huge farPlaneDistance, causing severe fog flickering on movement in BOP Nether biomes.
-            if (Minecraft.getMinecraft().ingameGUI.getBossOverlay().shouldCreateFog()) {
+            double normalFar = Math.max(1.0d, (double) event.getFarPlaneDistance());
+
+            if (bopBiomeClass == null) {
+                // Without BOP, vanilla's boss/XZ fog branch sets fogStart = this.farPlaneDistance * 0.05f while clamping
+                // fogEnd = min(far, 192) * 0.5f = 96.0f (fogStart > fogEnd with FP2's huge far plane).
+                // On boss fog, restore FP2 far fog so Ender Dragon / Wither / CQR bosses don't compress terrain to 96 blocks.
+                if (Minecraft.getMinecraft().ingameGUI.getBossOverlay().shouldCreateFog()) {
+                    applyLinearFog(event.getFogMode(), normalFar, 0.75d);
+                } else if (world.provider.doesXZShowFog(playerX, playerZ)) {
+                    double xzEnd = Math.min(normalFar, 192.0d) * 0.5d;
+                    if (normalFar * 0.05d >= xzEnd) {
+                        GL11.glFogf(GL11.GL_FOG_START, event.getFogMode() < 0 ? 0.0f : (float) (xzEnd * 0.1d));
+                    }
+                }
                 return;
             }
 
+            // Note: do NOT bail out on doesXZShowFog() (Nether) or bossOverlay().shouldCreateFog() (Ender Dragon, Wither,
+            // CQR Abyss Walker King): BOP's FogEventHandler runs unconditionally on RenderFogEvent and suffers from float
+            // ULP overflow on weightBiomeFog when FP2 sets a huge farPlaneDistance, causing severe fog flickering on movement.
             if (this.lastWorld == null || this.lastWorld.get() != world
                     || playerX != this.lastPosX || playerZ != this.lastPosZ) {
                 this.sampleFogNeighborhood(world, entity, playerX, playerZ);
             }
 
             if (!this.cachedHasBop) {
+                // Restore normal FP2 fog distance here as well:
+                // 1) avoids 96-block boss fog clamp (and vanilla's inverted fogStart > fogEnd) in non-BOP biomes / The End,
+                // 2) prevents BOP's cached sky-pass fogFarPlaneDistance from leaking into world fog at exact integer coords.
+                applyLinearFog(event.getFogMode(), normalFar, 0.75d);
                 return;
             }
 
-            double normalFar = Math.max(1.0d, (double) event.getFarPlaneDistance());
             double finalEnd;
             double finalScale;
             if (this.cachedFoggyWeight <= 1e-6d) {
@@ -251,8 +268,7 @@ public class FP2Vanilla1_12 {
                 finalScale = t * avgFoggyScale + (1.0d - t) * 0.75d;
             }
 
-            GL11.glFogf(GL11.GL_FOG_START, event.getFogMode() < 0 ? 0.0f : (float) (finalEnd * finalScale));
-            GL11.glFogf(GL11.GL_FOG_END, (float) finalEnd);
+            applyLinearFog(event.getFogMode(), finalEnd, finalScale);
         }
     }
 
