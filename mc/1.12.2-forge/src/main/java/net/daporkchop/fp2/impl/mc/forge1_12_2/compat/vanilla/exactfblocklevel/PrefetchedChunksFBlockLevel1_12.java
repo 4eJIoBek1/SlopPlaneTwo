@@ -42,6 +42,7 @@ import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.WorldType;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -104,13 +105,27 @@ public class PrefetchedChunksFBlockLevel1_12 extends AbstractPrefetchedChunksExa
         if (entry.chunk == null) {
             return BlockLevelConstants.packLight(EnumSkyBlock.SKY.defaultLightValue, EnumSkyBlock.BLOCK.defaultLightValue);
         }
-        Recycler<BlockPos.MutableBlockPos> recycler = Util1_12.MUTABLEBLOCKPOS_RECYCLER.get();
-        BlockPos.MutableBlockPos pos = recycler.allocate().setPos(x, y, z);
+        //Read light directly from ExtendedBlockStorage instead of Chunk#getLightFor:
+        //  lighting mods such as Alfheim hook Chunk#getLightFor and try to lock/flush the lighting engine
+        //  on the calling thread, spamming IllegalAccessException and stalling FP2 worker threads.
+        Chunk chunk = entry.chunk;
+        int lx = x & 15;
+        int lz = z & 15;
+        int sectionY = y >> 4;
+        ExtendedBlockStorage[] sections = chunk.getBlockStorageArray();
+        ExtendedBlockStorage section = (sectionY >= 0 && sectionY < sections.length) ? sections[sectionY] : null;
+        boolean hasSkyLight = chunk.getWorld().provider.hasSkyLight();
 
-        byte packedLight = BlockLevelConstants.packLight(entry.chunk.getLightFor(EnumSkyBlock.SKY, pos), entry.chunk.getLightFor(EnumSkyBlock.BLOCK, pos));
-
-        recycler.release(pos);
-        return packedLight;
+        int skyLight;
+        int blockLight;
+        if (section == null) { //Chunk.NULL_BLOCK_STORAGE
+            skyLight = hasSkyLight && y >= chunk.getHeightValue(lx, lz) ? EnumSkyBlock.SKY.defaultLightValue : 0;
+            blockLight = 0;
+        } else {
+            skyLight = hasSkyLight && section.getSkyLight() != null ? section.getSkyLight(lx, y & 15, lz) : 0;
+            blockLight = section.getBlockLight() != null ? section.getBlockLight(lx, y & 15, lz) : 0;
+        }
+        return BlockLevelConstants.packLight(skyLight, blockLight);
     }
 
     // IBlockAccess

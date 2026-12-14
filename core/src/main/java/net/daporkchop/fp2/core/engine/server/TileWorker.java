@@ -153,12 +153,29 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
 
         //rough generation isn't available...
         if (state.level() == 0) {
-            //do exact generation, allowing it to generate vanilla terrain if needed
+            //Do NOT force vanilla chunk generation for unexplored areas: generating thousands of new chunks on the server thread
+            //  stalls the server, bloats the world save, and starves L1/L2 scaling of already-explored chunks (e.g. in the Nether).
+            //  Store empty placeholder tiles here; once the player explores those chunks, ColumnSavedEvent / onTickEnd will mark
+            //  them dirty and populate L0/L1/L2 automatically.
+            Recycler<Tile> tileRecycler = Tile.recycler();
+            Tile emptyDst = tileRecycler.allocate();
             try {
-                this.generateExact(state, true);
-            } catch (GenerationNotAllowedException e) { //impossible
-                throw new IllegalArgumentException("encountered ungenerated terrain while processing tile(s) at " + state.positions(), e);
+                state.forEachPositionHandleTimestamp((pos, handle, minimumTimestamp) ->
+                        handle.set(ITileMetadata.ofTimestamp(minimumTimestamp), emptyDst));
+
+                long latestTimestamp = this.provider.currentTimestamp();
+                if (state.stage() == TaskStage.LOAD && latestTimestamp > state.worldTimestamp()) {
+                    List<TilePos> nowHaveVanilla = state.positions().stream()
+                            .filter(this.provider::anyVanillaTerrainExistsAt)
+                            .collect(Collectors.toList());
+                    if (!nowHaveVanilla.isEmpty()) {
+                        this.provider.storage().multiMarkDirty(nowHaveVanilla, latestTimestamp);
+                    }
+                }
+            } finally {
+                tileRecycler.release(emptyDst);
             }
+            state.completeAll();
         } else { //this will generate the tile and all tiles below it down to level 0 until the tile can be "generated" from scaled data
             this.generateScale(state);
         }

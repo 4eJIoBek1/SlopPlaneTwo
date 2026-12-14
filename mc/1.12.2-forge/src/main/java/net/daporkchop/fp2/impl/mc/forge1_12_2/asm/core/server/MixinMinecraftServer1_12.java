@@ -19,6 +19,7 @@
 
 package net.daporkchop.fp2.impl.mc.forge1_12_2.asm.core.server;
 
+import lombok.NonNull;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.FP2Forge1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.interfaz.server.IMixinMinecraftServer1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.server.world.FWorldServer1_12;
@@ -30,6 +31,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.nio.file.Path;
 import java.util.Optional;
 
 import static net.daporkchop.fp2.core.FP2Core.*;
@@ -59,15 +61,14 @@ public abstract class MixinMinecraftServer1_12 implements IMixinMinecraftServer1
     }
 
     @Override
-    public void fp2_initWorldServer() {
+    public void fp2_initWorldServer(@NonNull Path worldDir) {
         checkState(this.fp2_worldServer == null, "already initialized!");
-        this.fp2_worldServer = new FWorldServer1_12((FP2Forge1_12) fp2(), uncheckedCast(this)).init();
+        this.fp2_worldServer = new FWorldServer1_12((FP2Forge1_12) fp2(), uncheckedCast(this), worldDir).init();
     }
 
     @Override
     public void fp2_closeWorldServer() {
         if (this.fp2_worldServer == null) {
-            fp2().log().alert("attempted to close server world, but it was either not initialized or already closed!");
             return;
         }
 

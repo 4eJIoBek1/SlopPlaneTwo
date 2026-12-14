@@ -27,12 +27,14 @@ import net.daporkchop.fp2.impl.mc.forge1_12_2.server.world.level.FLevelServer1_1
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.WorldServer;
 
+import java.nio.file.Path;
+
 /**
  * @author DaPorkchop_
  */
 public class FWorldServer1_12 extends AbstractWorldServer<FP2Forge1_12, MinecraftServer, FWorldServer1_12, WorldServer, FLevelServer1_12> {
-    public FWorldServer1_12(@NonNull FP2Forge1_12 fp2, @NonNull MinecraftServer implWorld) {
-        super(fp2, implWorld, implWorld.getActiveAnvilConverter().getSaveLoader(implWorld.getFolderName(), false).getWorldDirectory().toPath());
+    public FWorldServer1_12(@NonNull FP2Forge1_12 fp2, @NonNull MinecraftServer implWorld, @NonNull Path worldDir) {
+        super(fp2, implWorld, worldDir);
     }
 
     @Override

@@ -50,7 +50,6 @@ import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.world.ChunkDataEvent;
 import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.common.FMLCommonHandler;
-import net.minecraftforge.fml.common.event.FMLServerAboutToStartEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppedEvent;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -110,12 +109,6 @@ public class FP2Server1_12 extends FP2Server {
     //these two events are re-fired on the fp2 global event bus from the FML mod loading bus
 
     @FEventHandler
-    protected void onServerAboutToStart(FMLServerAboutToStartEvent event) {
-        MinecraftServer server = event.getServer();
-        ((IMixinMinecraftServer1_12) server).fp2_initWorldServer();
-    }
-
-    @FEventHandler
     protected void onServerStopped(FMLServerStoppedEvent event) {
         MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
         ((IMixinMinecraftServer1_12) server).fp2_closeWorldServer();
@@ -126,6 +119,10 @@ public class FP2Server1_12 extends FP2Server {
     @SubscribeEvent
     public void worldLoad(WorldEvent.Load event) {
         if (!event.getWorld().isRemote) {
+            IMixinMinecraftServer1_12 server = (IMixinMinecraftServer1_12) event.getWorld().getMinecraftServer();
+            if (server != null && !server.fp2_worldServer().isPresent()) {
+                server.fp2_initWorldServer(event.getWorld().getSaveHandler().getWorldDirectory().toPath());
+            }
             ((IMixinWorldServer1_12) event.getWorld()).fp2_initLevelServer();
         }
     }
