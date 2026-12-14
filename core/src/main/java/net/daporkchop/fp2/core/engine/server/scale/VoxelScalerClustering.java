@@ -109,16 +109,23 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
     private static final int BLOCK_NEG_Z = 32;
 
     private static final byte[] FINE_BOUNDARY_MASK = new byte[TOTAL_FINE_CORNERS];
+    private static final byte[] FINE_TILE_SEAM_MASK = new byte[TOTAL_FINE_CORNERS];
+    private static final byte[] FINE_TILE_BOUNDARY_MASK = new byte[TOTAL_FINE_CORNERS];
 
     static {
         for (int x = 0; x < FINE_SIZE; x++) {
             int xb = (x == 0 ? BLOCK_NEG_X : 0) | (x == FINE_SIZE - 1 ? BLOCK_POS_X : 0);
+            int xs = (x == 8 || x == 24 ? BLOCK_POS_X : 0) | (x == 9 || x == 25 ? BLOCK_NEG_X : 0);
             for (int y = 0; y < FINE_SIZE; y++) {
                 int xyb = xb | (y == 0 ? BLOCK_NEG_Y : 0) | (y == FINE_SIZE - 1 ? BLOCK_POS_Y : 0);
+                int xys = xs | (y == 8 || y == 24 ? BLOCK_POS_Y : 0) | (y == 9 || y == 25 ? BLOCK_NEG_Y : 0);
                 int base = (x * FINE_SIZE + y) * FINE_SIZE;
                 for (int z = 0; z < FINE_SIZE; z++) {
                     int b = xyb | (z == 0 ? BLOCK_NEG_Z : 0) | (z == FINE_SIZE - 1 ? BLOCK_POS_Z : 0);
+                    int seam = xys | (z == 8 || z == 24 ? BLOCK_POS_Z : 0) | (z == 9 || z == 25 ? BLOCK_NEG_Z : 0);
                     FINE_BOUNDARY_MASK[base + z] = (byte) b;
+                    FINE_TILE_SEAM_MASK[base + z] = (byte) seam;
+                    FINE_TILE_BOUNDARY_MASK[base + z] = (byte) (b | seam);
                 }
             }
         }
@@ -173,9 +180,12 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
         final int[] bfsQueue = new int[TOTAL_FINE_CORNERS];
         final int[] waterSeeds = new int[TOTAL_FINE_CORNERS];
         final int[] notOpaqueSeeds = new int[TOTAL_FINE_CORNERS];
+        final byte[] emptyTileResolvedType = new byte[27];
+        final int[] emptyTileVotes = new int[4];
         int wave1Tail;
         int waterSeedCount;
         int notOpaqueCount;
+        int tileHasSeed;
 
         int defaultWaterState;
         int defaultWaterBL;
@@ -183,6 +193,7 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
         int defaultTransSolidBL;
         int defaultSolidState;
         int defaultSolidBL;
+        int defaultSolidScore;
 
         // Coarse corner types (rawBaseCoarseType on [-3..16]^3, baseCoarseType on [-2..16]^3, final coarseType on [-1..16]^3)
         final byte[] rawBaseCoarseType = new byte[TOTAL_RAW_CELLS];
@@ -219,12 +230,14 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
             this.wave1Tail = 0;
             this.waterSeedCount = 0;
             this.notOpaqueCount = 0;
+            this.tileHasSeed = 0;
             this.defaultWaterState = 0;
             this.defaultWaterBL = 0;
             this.defaultTransSolidState = 0;
             this.defaultTransSolidBL = 0;
             this.defaultSolidState = 1;
             this.defaultSolidBL = 0;
+            this.defaultSolidScore = Integer.MIN_VALUE;
         }
 
         void resetCoarse() {
@@ -315,7 +328,8 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
         for (int tx = -1; tx <= 1; tx++) {
             for (int ty = -1; ty <= 1; ty++) {
                 for (int tz = -1; tz <= 1; tz++) {
-                    Tile srcTile = srcTiles[(tx + 1) * 9 + (ty + 1) * 3 + (tz + 1)];
+                    int tIdx = (tx + 1) * 9 + (ty + 1) * 3 + (tz + 1);
+                    Tile srcTile = srcTiles[tIdx];
                     if (srcTile == null) {
                         continue;
                     }
@@ -358,21 +372,21 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
                             int dir = edges & EDGE_DIR_MASK;
                             if (dir != EDGE_DIR_NONE) {
                                 int idx0 = fineIndex(vx, vy + 1, vz + 1);
-                                recordFineEdge(ctx, stateData, idx0, idx0 + FINE_STRIDE_X, 0, dir, data.states[0], bl);
+                                recordFineEdge(ctx, stateData, tIdx, vy, idx0, idx0 + FINE_STRIDE_X, 0, dir, data.states[0], bl, (vx & T_MASK) == 0);
                             }
                         }
                         if (vy >= FINE_MIN) {
                             int dir = (edges >> 2) & EDGE_DIR_MASK;
                             if (dir != EDGE_DIR_NONE) {
                                 int idx0 = fineIndex(vx + 1, vy, vz + 1);
-                                recordFineEdge(ctx, stateData, idx0, idx0 + FINE_STRIDE_Y, 1, dir, data.states[1], bl);
+                                recordFineEdge(ctx, stateData, tIdx, vy, idx0, idx0 + FINE_STRIDE_Y, 1, dir, data.states[1], bl, (vy & T_MASK) == 0);
                             }
                         }
                         if (vz >= FINE_MIN) {
                             int dir = (edges >> 4) & EDGE_DIR_MASK;
                             if (dir != EDGE_DIR_NONE) {
                                 int idx0 = fineIndex(vx + 1, vy + 1, vz);
-                                recordFineEdge(ctx, stateData, idx0, idx0 + 1, 2, dir, data.states[2], bl);
+                                recordFineEdge(ctx, stateData, tIdx, vy, idx0, idx0 + 1, 2, dir, data.states[2], bl, (vz & T_MASK) == 0);
                             }
                         }
                     }
@@ -380,16 +394,18 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
             }
         }
 
-        if (ctx.wave1Tail == 0 && ctx.waterSeedCount == 0 && ctx.notOpaqueCount == 0) {
+        if (ctx.tileHasSeed == 0) {
             return 0L;
         }
 
-        // Seal missing/unloaded neighbor tile boundaries on all 3 axes so surfaces terminating at a null neighbor tile
-        // cannot wrap around through the unpopulated null region and leak solid/water occupancy onto the opposite side.
-        sealNullNeighborBoundaries(ctx, srcTiles);
-
-        // Flood-fill fine corner occupancy across unblocked (EDGE_DIR_NONE) grid edges
-        propagateFineCorners(ctx);
+        // Two-stage fine corner reconstruction:
+        // 1. Propagate each non-empty source tile strictly within its own disjoint corner box so mismatched
+        //    exact-vs-rough or L1+ neighbors never inject solid/water seeds across tile seams.
+        // 2. Resolve empty/null source tiles uniformly from resolved neighbors (vertical-first, then 6-connected).
+        // 3. Bridge only unblocked AIR and WATER across tile seams.
+        propagateFineCornersStage1(ctx);
+        resolveEmptyTiles(ctx, stateData);
+        propagateCrossTileAirAndWater(ctx);
 
         ctx.resetCoarse();
 
@@ -599,7 +615,7 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
 
     private static void recordFineEdge(
             WorkerContext ctx, FExtendedStateRegistryData stateData,
-            int idx0, int idx1, int axis, int dir, int state, int bl) {
+            int tIdx, int vy, int idx0, int idx1, int axis, int dir, int state, int bl, boolean crossTile) {
         int posBit = 1 << (axis << 1);
         int negBit = 2 << (axis << 1);
         ctx.fineBlocked[idx0] |= (byte) posBit;
@@ -612,36 +628,54 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
         if (state == 0) {
             state = 1;
         }
+        ctx.tileHasSeed |= (1 << tIdx);
 
-        int highIdx = signed > 0 ? idx0 : idx1;
-        int lowIdx = signed > 0 ? idx1 : idx0;
-
+        byte highType;
+        byte lowType;
         if (stateData.isWater(state)) {
             if (ctx.defaultWaterState == 0) {
                 ctx.defaultWaterState = state;
                 ctx.defaultWaterBL = bl;
             }
-            ctx.waterSeeds[ctx.waterSeedCount++] = highIdx;
-            seedFineCorner(ctx, lowIdx, FINE_AIR);
+            highType = FINE_WATER;
+            lowType = FINE_AIR;
         } else {
-            if (ctx.defaultSolidBL == 0) {
+            int sky = unpackSkyLight((byte) bl);
+            int score = (sky << 10) + (stateData.type(state) == BLOCK_TYPE_OPAQUE ? 512 : 0) + (vy + 16);
+            if (score > ctx.defaultSolidScore) {
+                ctx.defaultSolidScore = score;
                 ctx.defaultSolidState = state;
                 ctx.defaultSolidBL = bl;
             }
             // At L1+, COARSE_SOLID (both opaque and transparent solids such as ice/stairs/slabs) can border either
-            // COARSE_WATER or COARSE_AIR, so lowIdx must be seeded FINE_NOT_OPAQUE rather than FINE_AIR to avoid
+            // COARSE_WATER or COARSE_AIR, so the low side must be seeded FINE_NOT_OPAQUE rather than FINE_AIR to avoid
             // flooding air into water adjacent to icebergs or submerged stairs.
             if (stateData.type(state) == BLOCK_TYPE_TRANSPARENT) {
                 if (ctx.defaultTransSolidState == 0) {
                     ctx.defaultTransSolidState = state;
                     ctx.defaultTransSolidBL = bl;
                 }
-                seedFineCorner(ctx, highIdx, FINE_TRANS_SOLID);
-                seedFineCorner(ctx, lowIdx, FINE_NOT_OPAQUE);
+                highType = FINE_TRANS_SOLID;
             } else {
-                seedFineCorner(ctx, highIdx, FINE_OPAQUE);
-                seedFineCorner(ctx, lowIdx, FINE_NOT_OPAQUE);
+                highType = FINE_OPAQUE;
             }
+            lowType = FINE_NOT_OPAQUE;
+        }
+
+        byte type0 = signed > 0 ? highType : lowType;
+        byte type1 = signed > 0 ? lowType : highType;
+
+        if (!crossTile) {
+            if (type0 == FINE_WATER) {
+                ctx.waterSeeds[ctx.waterSeedCount++] = idx0;
+            } else {
+                seedFineCorner(ctx, idx0, type0);
+            }
+        }
+        if (type1 == FINE_WATER) {
+            ctx.waterSeeds[ctx.waterSeedCount++] = idx1;
+        } else {
+            seedFineCorner(ctx, idx1, type1);
         }
     }
 
@@ -661,151 +695,26 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
         }
     }
 
-    private static void extrudeXSlice(byte[] blocked, int srcFx, int dstFxMin, int dstFxMax, int fyMin, int fyMax, int fzMin, int fzMax, int mask) {
-        for (int fy = fyMin; fy <= fyMax; fy++) {
-            for (int fz = fzMin; fz <= fzMax; fz++) {
-                int b = blocked[fineIndex(srcFx, fy, fz)] & mask;
-                if (b != 0) {
-                    for (int fx = dstFxMin; fx <= dstFxMax; fx++) {
-                        blocked[fineIndex(fx, fy, fz)] |= (byte) b;
-                    }
-                }
-            }
-        }
+    private static int tileFineMin(int t) {
+        return t == -1 ? FINE_MIN : ((t << T_SHIFT) + 1);
     }
 
-    private static void extrudeZSlice(byte[] blocked, int srcFz, int dstFzMin, int dstFzMax, int fxMin, int fxMax, int fyMin, int fyMax, int mask) {
-        for (int fx = fxMin; fx <= fxMax; fx++) {
-            for (int fy = fyMin; fy <= fyMax; fy++) {
-                int b = blocked[fineIndex(fx, fy, srcFz)] & mask;
-                if (b != 0) {
-                    for (int fz = dstFzMin; fz <= dstFzMax; fz++) {
-                        blocked[fineIndex(fx, fy, fz)] |= (byte) b;
-                    }
-                }
-            }
-        }
+    private static int tileFineMax(int t) {
+        return t == 1 ? (FINE_MAX - 1) : ((t + 1) << T_SHIFT);
     }
 
-    private static void extrudeYSlice(byte[] blocked, int srcFy, int dstFyMin, int dstFyMax, int fxMin, int fxMax, int fzMin, int fzMax, int mask) {
-        for (int fx = fxMin; fx <= fxMax; fx++) {
-            for (int fz = fzMin; fz <= fzMax; fz++) {
-                int b = blocked[fineIndex(fx, srcFy, fz)] & mask;
-                if (b != 0) {
-                    for (int fy = dstFyMin; fy <= dstFyMax; fy++) {
-                        blocked[fineIndex(fx, fy, fz)] |= (byte) b;
-                    }
-                }
-            }
-        }
-    }
-
-    private static void sealNullNeighborBoundaries(WorkerContext ctx, Tile[] srcTiles) {
-        byte[] blocked = ctx.fineBlocked;
-        final int maskYZ = BLOCK_POS_Y | BLOCK_NEG_Y | BLOCK_POS_Z | BLOCK_NEG_Z;
-        final int maskXY = BLOCK_POS_X | BLOCK_NEG_X | BLOCK_POS_Y | BLOCK_NEG_Y;
-        final int maskXZ = BLOCK_POS_X | BLOCK_NEG_X | BLOCK_POS_Z | BLOCK_NEG_Z;
-
-        // Each tile t in {-1, 0, +1} populates perpendicular blocking bits on its disjoint corner slice:
-        // t = -1 -> [FINE_MIN..0], t = 0 -> [1..16], t = +1 -> [17..FINE_MAX-1].
-        // 1. Seal null X slices in every (ty, tz) row that has at least one non-null tile (zero heap allocation via bitmask)
-        int rowHasXMask = 0;
-        for (int ty = -1; ty <= 1; ty++) {
-            int fyMin = Math.max(FINE_MIN, ty << T_SHIFT);
-            int fyMax = Math.min(FINE_MAX - 1, (ty + 1) << T_SHIFT);
-            for (int tz = -1; tz <= 1; tz++) {
-                boolean hasNeg = srcTiles[(ty + 1) * 3 + (tz + 1)] != null;
-                boolean hasMid = srcTiles[9 + (ty + 1) * 3 + (tz + 1)] != null;
-                boolean hasPos = srcTiles[18 + (ty + 1) * 3 + (tz + 1)] != null;
-                if (!hasNeg && !hasMid && !hasPos) {
-                    continue;
-                }
-                rowHasXMask |= 1 << ((ty + 1) * 3 + (tz + 1));
-                int fzMin = Math.max(FINE_MIN, tz << T_SHIFT);
-                int fzMax = Math.min(FINE_MAX - 1, (tz + 1) << T_SHIFT);
-
-                if (hasMid) {
-                    if (!hasNeg) {
-                        extrudeXSlice(blocked, 1, FINE_MIN, 0, fyMin, fyMax, fzMin, fzMax, maskYZ);
-                    }
-                    if (!hasPos) {
-                        extrudeXSlice(blocked, T_VOXELS, T_VOXELS + 1, FINE_MAX - 1, fyMin, fyMax, fzMin, fzMax, maskYZ);
-                    }
-                } else if (hasNeg && !hasPos) {
-                    extrudeXSlice(blocked, 0, 1, FINE_MAX - 1, fyMin, fyMax, fzMin, fzMax, maskYZ);
-                } else if (!hasNeg) { // hasPos only
-                    extrudeXSlice(blocked, T_VOXELS + 1, FINE_MIN, T_VOXELS, fyMin, fyMax, fzMin, fzMax, maskYZ);
-                } else { // both hasNeg && hasPos, mid is null
-                    extrudeXSlice(blocked, 0, 1, T_VOXELS >> 1, fyMin, fyMax, fzMin, fzMax, maskYZ);
-                    extrudeXSlice(blocked, T_VOXELS + 1, (T_VOXELS >> 1) + 1, T_VOXELS, fyMin, fyMax, fzMin, fzMax, maskYZ);
-                }
-            }
-        }
-
-        // 2. Seal null Z slices across the full X range [FINE_MIN..FINE_MAX-1] for every ty layer
-        int layerHasXZMask = 0;
-        for (int ty = -1; ty <= 1; ty++) {
-            int rowBase = (ty + 1) * 3;
-            boolean hasNeg = (rowHasXMask & (1 << rowBase)) != 0;
-            boolean hasMid = (rowHasXMask & (1 << (rowBase + 1))) != 0;
-            boolean hasPos = (rowHasXMask & (1 << (rowBase + 2))) != 0;
-            if (!hasNeg && !hasMid && !hasPos) {
-                continue;
-            }
-            layerHasXZMask |= 1 << (ty + 1);
-            int fyMin = Math.max(FINE_MIN, ty << T_SHIFT);
-            int fyMax = Math.min(FINE_MAX - 1, (ty + 1) << T_SHIFT);
-
-            if (hasMid) {
-                if (!hasNeg) {
-                    extrudeZSlice(blocked, 1, FINE_MIN, 0, FINE_MIN, FINE_MAX - 1, fyMin, fyMax, maskXY);
-                }
-                if (!hasPos) {
-                    extrudeZSlice(blocked, T_VOXELS, T_VOXELS + 1, FINE_MAX - 1, FINE_MIN, FINE_MAX - 1, fyMin, fyMax, maskXY);
-                }
-            } else if (hasNeg && !hasPos) {
-                extrudeZSlice(blocked, 0, 1, FINE_MAX - 1, FINE_MIN, FINE_MAX - 1, fyMin, fyMax, maskXY);
-            } else if (!hasNeg) {
-                extrudeZSlice(blocked, T_VOXELS + 1, FINE_MIN, T_VOXELS, FINE_MIN, FINE_MAX - 1, fyMin, fyMax, maskXY);
-            } else {
-                extrudeZSlice(blocked, 0, 1, T_VOXELS >> 1, FINE_MIN, FINE_MAX - 1, fyMin, fyMax, maskXY);
-                extrudeZSlice(blocked, T_VOXELS + 1, (T_VOXELS >> 1) + 1, T_VOXELS, FINE_MIN, FINE_MAX - 1, fyMin, fyMax, maskXY);
-            }
-        }
-
-        // 3. Seal null Y slices across [FINE_MIN..FINE_MAX-1]^2
-        boolean hasNegY = (layerHasXZMask & 1) != 0;
-        boolean hasMidY = (layerHasXZMask & 2) != 0;
-        boolean hasPosY = (layerHasXZMask & 4) != 0;
-        if (hasMidY) {
-            if (!hasNegY) {
-                extrudeYSlice(blocked, 1, FINE_MIN, 0, FINE_MIN, FINE_MAX - 1, FINE_MIN, FINE_MAX - 1, maskXZ);
-            }
-            if (!hasPosY) {
-                extrudeYSlice(blocked, T_VOXELS, T_VOXELS + 1, FINE_MAX - 1, FINE_MIN, FINE_MAX - 1, FINE_MIN, FINE_MAX - 1, maskXZ);
-            }
-        } else if (hasNegY && !hasPosY) {
-            extrudeYSlice(blocked, 0, 1, FINE_MAX - 1, FINE_MIN, FINE_MAX - 1, FINE_MIN, FINE_MAX - 1, maskXZ);
-        } else if (!hasNegY && hasPosY) {
-            extrudeYSlice(blocked, T_VOXELS + 1, FINE_MIN, T_VOXELS, FINE_MIN, FINE_MAX - 1, FINE_MIN, FINE_MAX - 1, maskXZ);
-        } else if (hasNegY && hasPosY) {
-            extrudeYSlice(blocked, 0, 1, T_VOXELS >> 1, FINE_MIN, FINE_MAX - 1, FINE_MIN, FINE_MAX - 1, maskXZ);
-            extrudeYSlice(blocked, T_VOXELS + 1, (T_VOXELS >> 1) + 1, T_VOXELS, FINE_MIN, FINE_MAX - 1, FINE_MIN, FINE_MAX - 1, maskXZ);
-        }
-    }
-
-    private static void propagateFineCorners(WorkerContext ctx) {
+    private static void propagateFineCornersStage1(WorkerContext ctx) {
         byte[] fineType = ctx.fineType;
         byte[] blocked = ctx.fineBlocked;
         int[] queue = ctx.bfsQueue;
 
-        // Wave 1A: propagate definite non-water labels (AIR, TRANS_SOLID, OPAQUE); FINE_BOUNDARY_MASK guards grid borders
+        // Wave 1A: propagate definite non-water labels (AIR, TRANS_SOLID, OPAQUE) strictly within each tile's box
         int head = 0;
         int tail = ctx.wave1Tail;
         while (head < tail) {
             int u = queue[head++];
             byte t = fineType[u];
-            int b = blocked[u] & 0xFF;
+            int b = (blocked[u] | FINE_TILE_BOUNDARY_MASK[u]) & 0xFF;
 
             if ((b & BLOCK_POS_X) == 0) {
                 int v = u + FINE_STRIDE_X;
@@ -857,10 +766,7 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
             }
         }
 
-        // Wave 1B: propagate FINE_WATER deterministically without BFS Voronoi races against FINE_TRANS_SOLID.
-        // At L0, WATER and transparent solids (e.g. glacier icebergs, submerged glass/stairs) share BLOCK_TYPE_TRANSPARENT
-        // with no blocked L0 edge between them; letting FINE_WATER overwrite FINE_TRANS_SOLID laterally (+-X, +-Z) and
-        // downward (-Y) while never climbing upward (+Y) into above-water icebergs guarantees cross-tile shift invariance.
+        // Wave 1B: propagate FINE_WATER within each tile's box (+-X, +-Z, -Y overwrite TRANS_SOLID; +Y does not)
         int wCount = ctx.waterSeedCount;
         if (wCount > 0) {
             head = 0;
@@ -876,7 +782,7 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
             }
             while (head < tail) {
                 int u = queue[head++];
-                int b = blocked[u] & 0xFF;
+                int b = (blocked[u] | FINE_TILE_BOUNDARY_MASK[u]) & 0xFF;
 
                 if ((b & BLOCK_POS_X) == 0) {
                     int v = u + FINE_STRIDE_X;
@@ -929,65 +835,658 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
             }
         }
 
-        // Wave 2: any remaining NOT_OPAQUE components (which never touched WATER or TRANS_SOLID) resolve to AIR
-        head = 0;
-        tail = 0;
+        // Wave 1C: flood remaining FINE_UNKNOWN corners inside seeded tiles from FINE_NOT_OPAQUE so every seeded
+        // tile's interior (including open sky >1 voxel above terrain) is completely classified before cross-tile resolution
         int noCount = ctx.notOpaqueCount;
-        int[] noSeeds = ctx.notOpaqueSeeds;
-        for (int i = 0; i < noCount; i++) {
-            int idx = noSeeds[i];
-            if (fineType[idx] == FINE_NOT_OPAQUE) {
-                fineType[idx] = FINE_AIR;
-                queue[tail++] = idx;
+        if (noCount > 0) {
+            head = 0;
+            tail = 0;
+            int[] noSeeds = ctx.notOpaqueSeeds;
+            for (int i = 0; i < noCount; i++) {
+                int idx = noSeeds[i];
+                if (fineType[idx] == FINE_NOT_OPAQUE) {
+                    queue[tail++] = idx;
+                }
+            }
+            while (head < tail) {
+                int u = queue[head++];
+                int b = (blocked[u] | FINE_TILE_BOUNDARY_MASK[u]) & 0xFF;
+
+                if ((b & BLOCK_POS_X) == 0) {
+                    int v = u + FINE_STRIDE_X;
+                    if (fineType[v] == FINE_UNKNOWN) {
+                        fineType[v] = FINE_NOT_OPAQUE;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((b & BLOCK_NEG_X) == 0) {
+                    int v = u - FINE_STRIDE_X;
+                    if (fineType[v] == FINE_UNKNOWN) {
+                        fineType[v] = FINE_NOT_OPAQUE;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((b & BLOCK_POS_Y) == 0) {
+                    int v = u + FINE_STRIDE_Y;
+                    if (fineType[v] == FINE_UNKNOWN) {
+                        fineType[v] = FINE_NOT_OPAQUE;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((b & BLOCK_NEG_Y) == 0) {
+                    int v = u - FINE_STRIDE_Y;
+                    if (fineType[v] == FINE_UNKNOWN) {
+                        fineType[v] = FINE_NOT_OPAQUE;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((b & BLOCK_POS_Z) == 0) {
+                    int v = u + 1;
+                    if (fineType[v] == FINE_UNKNOWN) {
+                        fineType[v] = FINE_NOT_OPAQUE;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((b & BLOCK_NEG_Z) == 0) {
+                    int v = u - 1;
+                    if (fineType[v] == FINE_UNKNOWN) {
+                        fineType[v] = FINE_NOT_OPAQUE;
+                        queue[tail++] = v;
+                    }
+                }
             }
         }
+    }
+
+    private static void tallyCornerVote(byte ft, int[] votes) {
+        if (ft >= FINE_TRANS_SOLID) {
+            votes[0]++;
+        } else if (ft == FINE_WATER) {
+            votes[1]++;
+        } else if (ft == FINE_AIR) {
+            votes[2]++;
+        } else if (ft == FINE_NOT_OPAQUE) {
+            votes[3]++;
+        }
+    }
+
+    private static void tallyFaceVotes(
+            WorkerContext ctx, FExtendedStateRegistryData stateData,
+            int etx, int ety, int etz, int ntx, int nty, int ntz, int[] votes) {
+        byte[] fineType = ctx.fineType;
+        int dx = ntx - etx;
+        int dy = nty - ety;
+        int dz = ntz - etz;
+
+        if (dx != 0) {
+            int fyMin = tileFineMin(ety);
+            int fyMax = tileFineMax(ety);
+            int fzMin = tileFineMin(etz);
+            int fzMax = tileFineMax(etz);
+            if (dx > 0) {
+                int fxE = tileFineMax(etx);
+                int fxN = fxE + 1;
+                for (int fy = fyMin; fy <= fyMax; fy++) {
+                    for (int fz = fzMin; fz <= fzMax; fz++) {
+                        int fvi = fvIndex(fxE, fy - 1, fz - 1);
+                        int dir = ctx.fvEdges[fvi] & EDGE_DIR_MASK;
+                        if (dir == EDGE_DIR_POSITIVE) {
+                            if (stateData.isWater(ctx.fvStates[fvi * EDGE_COUNT])) {
+                                votes[1]++;
+                            } else {
+                                votes[0]++;
+                            }
+                        } else if (dir == EDGE_DIR_NEGATIVE) {
+                            if (stateData.isWater(ctx.fvStates[fvi * EDGE_COUNT])) {
+                                votes[2]++;
+                            } else {
+                                votes[3]++;
+                            }
+                        } else {
+                            tallyCornerVote(fineType[fineIndex(fxN, fy, fz)], votes);
+                        }
+                    }
+                }
+            } else {
+                int fxN = tileFineMax(ntx);
+                for (int fy = fyMin; fy <= fyMax; fy++) {
+                    for (int fz = fzMin; fz <= fzMax; fz++) {
+                        tallyCornerVote(fineType[fineIndex(fxN, fy, fz)], votes);
+                    }
+                }
+            }
+        } else if (dy != 0) {
+            int fxMin = tileFineMin(etx);
+            int fxMax = tileFineMax(etx);
+            int fzMin = tileFineMin(etz);
+            int fzMax = tileFineMax(etz);
+            if (dy > 0) {
+                int fyE = tileFineMax(ety);
+                int fyN = fyE + 1;
+                for (int fx = fxMin; fx <= fxMax; fx++) {
+                    for (int fz = fzMin; fz <= fzMax; fz++) {
+                        int fvi = fvIndex(fx - 1, fyE, fz - 1);
+                        int dir = (ctx.fvEdges[fvi] >> 2) & EDGE_DIR_MASK;
+                        if (dir == EDGE_DIR_POSITIVE) {
+                            if (stateData.isWater(ctx.fvStates[fvi * EDGE_COUNT + 1])) {
+                                votes[1]++;
+                            } else {
+                                votes[0]++;
+                            }
+                        } else if (dir == EDGE_DIR_NEGATIVE) {
+                            if (stateData.isWater(ctx.fvStates[fvi * EDGE_COUNT + 1])) {
+                                votes[2]++;
+                            } else {
+                                votes[3]++;
+                            }
+                        } else {
+                            tallyCornerVote(fineType[fineIndex(fx, fyN, fz)], votes);
+                        }
+                    }
+                }
+            } else {
+                int fyN = tileFineMax(nty);
+                for (int fx = fxMin; fx <= fxMax; fx++) {
+                    for (int fz = fzMin; fz <= fzMax; fz++) {
+                        tallyCornerVote(fineType[fineIndex(fx, fyN, fz)], votes);
+                    }
+                }
+            }
+        } else if (dz != 0) {
+            int fxMin = tileFineMin(etx);
+            int fxMax = tileFineMax(etx);
+            int fyMin = tileFineMin(ety);
+            int fyMax = tileFineMax(ety);
+            if (dz > 0) {
+                int fzE = tileFineMax(etz);
+                int fzN = fzE + 1;
+                for (int fx = fxMin; fx <= fxMax; fx++) {
+                    for (int fy = fyMin; fy <= fyMax; fy++) {
+                        int fvi = fvIndex(fx - 1, fy - 1, fzE);
+                        int dir = (ctx.fvEdges[fvi] >> 4) & EDGE_DIR_MASK;
+                        if (dir == EDGE_DIR_POSITIVE) {
+                            if (stateData.isWater(ctx.fvStates[fvi * EDGE_COUNT + 2])) {
+                                votes[1]++;
+                            } else {
+                                votes[0]++;
+                            }
+                        } else if (dir == EDGE_DIR_NEGATIVE) {
+                            if (stateData.isWater(ctx.fvStates[fvi * EDGE_COUNT + 2])) {
+                                votes[2]++;
+                            } else {
+                                votes[3]++;
+                            }
+                        } else {
+                            tallyCornerVote(fineType[fineIndex(fx, fy, fzN)], votes);
+                        }
+                    }
+                }
+            } else {
+                int fzN = tileFineMax(ntz);
+                for (int fx = fxMin; fx <= fxMax; fx++) {
+                    for (int fy = fyMin; fy <= fyMax; fy++) {
+                        tallyCornerVote(fineType[fineIndex(fx, fy, fzN)], votes);
+                    }
+                }
+            }
+        }
+    }
+
+    private static byte classifyFaceVotes(int[] votes) {
+        int solid = votes[0];
+        int water = votes[1];
+        int air = votes[2];
+        int notOpaque = votes[3];
+        if (solid + water + air + notOpaque == 0) {
+            return FINE_UNKNOWN;
+        }
+        if (solid > 0 && water == 0 && air == 0 && notOpaque == 0) {
+            return FINE_OPAQUE;
+        }
+        if (water > 0 && solid == 0 && air == 0) {
+            return FINE_WATER;
+        }
+        if (solid == 0 && water == 0 && air == 0 && notOpaque > 0) {
+            return FINE_NOT_OPAQUE;
+        }
+        return FINE_AIR;
+    }
+
+    private static void fillTileUniform(byte[] fineType, int tx, int ty, int tz, byte type) {
+        int fxMin = tileFineMin(tx);
+        int fxMax = tileFineMax(tx);
+        int fyMin = tileFineMin(ty);
+        int fyMax = tileFineMax(ty);
+        int fzMin = tileFineMin(tz);
+        int fzMax = tileFineMax(tz);
+        for (int fx = fxMin; fx <= fxMax; fx++) {
+            int ix = (fx - FINE_MIN) * FINE_STRIDE_X;
+            for (int fy = fyMin; fy <= fyMax; fy++) {
+                int ixy = ix + (fy - FINE_MIN) * FINE_STRIDE_Y - FINE_MIN;
+                for (int fz = fzMin; fz <= fzMax; fz++) {
+                    fineType[ixy + fz] = type;
+                }
+            }
+        }
+    }
+
+    private static void applyNewlyResolvedTiles(byte[] fineType, int newlyMask, byte[] resolvedTypes) {
+        for (int tx = -1; tx <= 1; tx++) {
+            for (int ty = -1; ty <= 1; ty++) {
+                for (int tz = -1; tz <= 1; tz++) {
+                    int tIdx = (tx + 1) * 9 + (ty + 1) * 3 + (tz + 1);
+                    if ((newlyMask & (1 << tIdx)) != 0) {
+                        fillTileUniform(fineType, tx, ty, tz, resolvedTypes[tIdx]);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void resolveEmptyTiles(WorkerContext ctx, FExtendedStateRegistryData stateData) {
+        final int ALL_TILES = (1 << 27) - 1;
+        int resolvedMask = ctx.tileHasSeed;
+        if (resolvedMask == ALL_TILES) {
+            return;
+        }
+
+        byte[] resolvedTypes = ctx.emptyTileResolvedType;
+        int[] votes = ctx.emptyTileVotes;
+
+        // Phase A: resolve empty tiles from vertical neighbors first (up to 2 synchronous passes), so 100% solid
+        // underground strata and 100% water column sections inherit from their own column before horizontal mismatch checks.
+        for (int pass = 0; pass < 2 && resolvedMask != ALL_TILES; pass++) {
+            int newlyMask = 0;
+            for (int tx = -1; tx <= 1; tx++) {
+                for (int ty = -1; ty <= 1; ty++) {
+                    for (int tz = -1; tz <= 1; tz++) {
+                        int tIdx = (tx + 1) * 9 + (ty + 1) * 3 + (tz + 1);
+                        if ((resolvedMask & (1 << tIdx)) != 0) {
+                            continue;
+                        }
+                        Arrays.fill(votes, 0);
+                        if (ty > -1 && (resolvedMask & (1 << (tIdx - 3))) != 0) {
+                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty - 1, tz, votes);
+                        }
+                        if (ty < 1 && (resolvedMask & (1 << (tIdx + 3))) != 0) {
+                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty + 1, tz, votes);
+                        }
+                        byte cls = classifyFaceVotes(votes);
+                        if (cls != FINE_UNKNOWN) {
+                            resolvedTypes[tIdx] = cls;
+                            newlyMask |= (1 << tIdx);
+                        }
+                    }
+                }
+            }
+            if (newlyMask == 0) {
+                break;
+            }
+            applyNewlyResolvedTiles(ctx.fineType, newlyMask, resolvedTypes);
+            resolvedMask |= newlyMask;
+        }
+
+        // Phase B: resolve any remaining empty tiles synchronously across all 6-connected resolved neighbors.
+        while (resolvedMask != ALL_TILES) {
+            int newlyMask = 0;
+            for (int tx = -1; tx <= 1; tx++) {
+                for (int ty = -1; ty <= 1; ty++) {
+                    for (int tz = -1; tz <= 1; tz++) {
+                        int tIdx = (tx + 1) * 9 + (ty + 1) * 3 + (tz + 1);
+                        if ((resolvedMask & (1 << tIdx)) != 0) {
+                            continue;
+                        }
+                        Arrays.fill(votes, 0);
+                        if (tx > -1 && (resolvedMask & (1 << (tIdx - 9))) != 0) {
+                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx - 1, ty, tz, votes);
+                        }
+                        if (tx < 1 && (resolvedMask & (1 << (tIdx + 9))) != 0) {
+                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx + 1, ty, tz, votes);
+                        }
+                        if (ty > -1 && (resolvedMask & (1 << (tIdx - 3))) != 0) {
+                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty - 1, tz, votes);
+                        }
+                        if (ty < 1 && (resolvedMask & (1 << (tIdx + 3))) != 0) {
+                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty + 1, tz, votes);
+                        }
+                        if (tz > -1 && (resolvedMask & (1 << (tIdx - 1))) != 0) {
+                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty, tz - 1, votes);
+                        }
+                        if (tz < 1 && (resolvedMask & (1 << (tIdx + 1))) != 0) {
+                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty, tz + 1, votes);
+                        }
+                        byte cls = classifyFaceVotes(votes);
+                        if (cls != FINE_UNKNOWN) {
+                            resolvedTypes[tIdx] = cls;
+                            newlyMask |= (1 << tIdx);
+                        }
+                    }
+                }
+            }
+            if (newlyMask == 0) {
+                break;
+            }
+            applyNewlyResolvedTiles(ctx.fineType, newlyMask, resolvedTypes);
+            resolvedMask |= newlyMask;
+        }
+    }
+
+    private static void floodUnblockedIntoNotOpaque(byte[] fineType, byte[] blocked, int[] queue, int tail, byte fillType) {
+        int head = 0;
         while (head < tail) {
             int u = queue[head++];
             int b = blocked[u] & 0xFF;
 
             if ((b & BLOCK_POS_X) == 0) {
                 int v = u + FINE_STRIDE_X;
-                if (fineType[v] < FINE_AIR) {
-                    fineType[v] = FINE_AIR;
+                if (fineType[v] == FINE_NOT_OPAQUE) {
+                    fineType[v] = fillType;
                     queue[tail++] = v;
                 }
             }
             if ((b & BLOCK_NEG_X) == 0) {
                 int v = u - FINE_STRIDE_X;
-                if (fineType[v] < FINE_AIR) {
-                    fineType[v] = FINE_AIR;
+                if (fineType[v] == FINE_NOT_OPAQUE) {
+                    fineType[v] = fillType;
                     queue[tail++] = v;
                 }
             }
             if ((b & BLOCK_POS_Y) == 0) {
                 int v = u + FINE_STRIDE_Y;
-                if (fineType[v] < FINE_AIR) {
-                    fineType[v] = FINE_AIR;
+                if (fineType[v] == FINE_NOT_OPAQUE) {
+                    fineType[v] = fillType;
                     queue[tail++] = v;
                 }
             }
             if ((b & BLOCK_NEG_Y) == 0) {
                 int v = u - FINE_STRIDE_Y;
-                if (fineType[v] < FINE_AIR) {
-                    fineType[v] = FINE_AIR;
+                if (fineType[v] == FINE_NOT_OPAQUE) {
+                    fineType[v] = fillType;
                     queue[tail++] = v;
                 }
             }
             if ((b & BLOCK_POS_Z) == 0) {
                 int v = u + 1;
-                if (fineType[v] < FINE_AIR) {
-                    fineType[v] = FINE_AIR;
+                if (fineType[v] == FINE_NOT_OPAQUE) {
+                    fineType[v] = fillType;
                     queue[tail++] = v;
                 }
             }
             if ((b & BLOCK_NEG_Z) == 0) {
                 int v = u - 1;
-                if (fineType[v] < FINE_AIR) {
+                if (fineType[v] == FINE_NOT_OPAQUE) {
+                    fineType[v] = fillType;
+                    queue[tail++] = v;
+                }
+            }
+        }
+    }
+
+    private static int seedMixedSeamFaceAir(
+            byte[] fineType, byte[] blocked, int[] queue, int tail,
+            int baseU, int stride1, int count1, int stride2, int count2, int stepToV, int blockBit) {
+        boolean hasNotOpaquePair = false;
+        boolean hasTransMismatch = false;
+        for (int i1 = 0; i1 < count1; i1++) {
+            int rowU = baseU + i1 * stride1;
+            for (int i2 = 0; i2 < count2; i2++) {
+                int u = rowU + i2 * stride2;
+                if ((blocked[u] & blockBit) != 0) {
+                    continue;
+                }
+                byte ftA = fineType[u];
+                byte ftB = fineType[u + stepToV];
+                if (ftA == FINE_NOT_OPAQUE && ftB == FINE_NOT_OPAQUE) {
+                    hasNotOpaquePair = true;
+                } else if ((ftA == FINE_TRANS_SOLID && ftB == FINE_NOT_OPAQUE)
+                        || (ftB == FINE_TRANS_SOLID && ftA == FINE_NOT_OPAQUE)) {
+                    hasTransMismatch = true;
+                }
+                if (hasNotOpaquePair && hasTransMismatch) {
+                    break;
+                }
+            }
+            if (hasNotOpaquePair && hasTransMismatch) {
+                break;
+            }
+        }
+        if (!hasNotOpaquePair || !hasTransMismatch) {
+            return tail;
+        }
+        for (int i1 = 0; i1 < count1; i1++) {
+            int rowU = baseU + i1 * stride1;
+            for (int i2 = 0; i2 < count2; i2++) {
+                int u = rowU + i2 * stride2;
+                if ((blocked[u] & blockBit) != 0) {
+                    continue;
+                }
+                int v = u + stepToV;
+                if (fineType[u] == FINE_NOT_OPAQUE && fineType[v] == FINE_NOT_OPAQUE) {
+                    fineType[u] = FINE_AIR;
+                    queue[tail++] = u;
                     fineType[v] = FINE_AIR;
                     queue[tail++] = v;
                 }
             }
         }
+        return tail;
+    }
+
+    private static void propagateCrossTileAirAndWater(WorkerContext ctx) {
+        byte[] fineType = ctx.fineType;
+        byte[] blocked = ctx.fineBlocked;
+        int[] queue = ctx.bfsQueue;
+
+        if (ctx.waterSeedCount > 0) {
+            // Stage 2A: spread FINE_AIR across unblocked tile seams into FINE_NOT_OPAQUE sky regions before water runs
+            int tail = 0;
+            for (int i = 0; i < TOTAL_FINE_CORNERS; i++) {
+                if (FINE_TILE_SEAM_MASK[i] != 0 && fineType[i] == FINE_AIR) {
+                    queue[tail++] = i;
+                }
+            }
+            floodUnblockedIntoNotOpaque(fineType, blocked, queue, tail, FINE_AIR);
+
+            // Stage 2B: spread FINE_WATER across unblocked tile seams into submerged FINE_NOT_OPAQUE / lateral+down FINE_TRANS_SOLID
+            int head = 0;
+            tail = 0;
+            for (int i = 0; i < TOTAL_FINE_CORNERS; i++) {
+                if (FINE_TILE_SEAM_MASK[i] != 0 && fineType[i] == FINE_WATER) {
+                    queue[tail++] = i;
+                }
+            }
+            while (head < tail) {
+                int u = queue[head++];
+                int b = blocked[u] & 0xFF;
+
+                if ((b & BLOCK_POS_X) == 0) {
+                    int v = u + FINE_STRIDE_X;
+                    byte vt = fineType[v];
+                    if (vt == FINE_NOT_OPAQUE || vt == FINE_TRANS_SOLID) {
+                        fineType[v] = FINE_WATER;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((b & BLOCK_NEG_X) == 0) {
+                    int v = u - FINE_STRIDE_X;
+                    byte vt = fineType[v];
+                    if (vt == FINE_NOT_OPAQUE || vt == FINE_TRANS_SOLID) {
+                        fineType[v] = FINE_WATER;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((b & BLOCK_POS_Y) == 0) {
+                    int v = u + FINE_STRIDE_Y;
+                    if (fineType[v] == FINE_NOT_OPAQUE) {
+                        fineType[v] = FINE_WATER;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((b & BLOCK_NEG_Y) == 0) {
+                    int v = u - FINE_STRIDE_Y;
+                    byte vt = fineType[v];
+                    if (vt == FINE_NOT_OPAQUE || vt == FINE_TRANS_SOLID) {
+                        fineType[v] = FINE_WATER;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((b & BLOCK_POS_Z) == 0) {
+                    int v = u + 1;
+                    byte vt = fineType[v];
+                    if (vt == FINE_NOT_OPAQUE || vt == FINE_TRANS_SOLID) {
+                        fineType[v] = FINE_WATER;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((b & BLOCK_NEG_Z) == 0) {
+                    int v = u - 1;
+                    byte vt = fineType[v];
+                    if (vt == FINE_NOT_OPAQUE || vt == FINE_TRANS_SOLID) {
+                        fineType[v] = FINE_WATER;
+                        queue[tail++] = v;
+                    }
+                }
+            }
+        }
+
+        // Stage 2C: bridge FINE_TRANS_SOLID across unblocked tile seams into non-sky FINE_NOT_OPAQUE tiles
+        // (e.g. underwater stained-glass dome tiles below water surface depth), while protecting open-sky regions
+        // (unseeded empty tiles and mixed NOT_OPAQUE + TRANS_SOLID seam faces) as FINE_AIR first.
+        boolean needTransSeamCheck = false;
+        for (int i = 0; i < TOTAL_FINE_CORNERS; i++) {
+            if (FINE_TILE_SEAM_MASK[i] != 0 && fineType[i] == FINE_TRANS_SOLID) {
+                int seamUnblocked = FINE_TILE_SEAM_MASK[i] & ~blocked[i];
+                if (seamUnblocked != 0) {
+                    if (((seamUnblocked & BLOCK_POS_X) != 0 && fineType[i + FINE_STRIDE_X] == FINE_NOT_OPAQUE)
+                            || ((seamUnblocked & BLOCK_NEG_X) != 0 && fineType[i - FINE_STRIDE_X] == FINE_NOT_OPAQUE)
+                            || ((seamUnblocked & BLOCK_POS_Y) != 0 && fineType[i + FINE_STRIDE_Y] == FINE_NOT_OPAQUE)
+                            || ((seamUnblocked & BLOCK_NEG_Y) != 0 && fineType[i - FINE_STRIDE_Y] == FINE_NOT_OPAQUE)
+                            || ((seamUnblocked & BLOCK_POS_Z) != 0 && fineType[i + 1] == FINE_NOT_OPAQUE)
+                            || ((seamUnblocked & BLOCK_NEG_Z) != 0 && fineType[i - 1] == FINE_NOT_OPAQUE)) {
+                        needTransSeamCheck = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!needTransSeamCheck) {
+            return;
+        }
+
+        int tail = 0;
+        for (int tx = -1; tx <= 1; tx++) {
+            for (int ty = -1; ty <= 1; ty++) {
+                for (int tz = -1; tz <= 1; tz++) {
+                    int tIdx = (tx + 1) * 9 + (ty + 1) * 3 + (tz + 1);
+                    if ((ctx.tileHasSeed & (1 << tIdx)) == 0) {
+                        int fxMin = tileFineMin(tx), fxMax = tileFineMax(tx);
+                        int fyMin = tileFineMin(ty), fyMax = tileFineMax(ty);
+                        int fzMin = tileFineMin(tz), fzMax = tileFineMax(tz);
+                        for (int fx = fxMin; fx <= fxMax; fx++) {
+                            int ix = (fx - FINE_MIN) * FINE_STRIDE_X;
+                            for (int fy = fyMin; fy <= fyMax; fy++) {
+                                int ixy = ix + (fy - FINE_MIN) * FINE_STRIDE_Y - FINE_MIN;
+                                for (int fz = fzMin; fz <= fzMax; fz++) {
+                                    int idx = ixy + fz;
+                                    if (fineType[idx] == FINE_NOT_OPAQUE) {
+                                        fineType[idx] = FINE_AIR;
+                                        queue[tail++] = idx;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        for (int tx = -1; tx <= 0; tx++) {
+            int fx = tileFineMax(tx);
+            for (int ty = -1; ty <= 1; ty++) {
+                int fyMin = tileFineMin(ty), countY = tileFineMax(ty) - fyMin + 1;
+                for (int tz = -1; tz <= 1; tz++) {
+                    int fzMin = tileFineMin(tz), countZ = tileFineMax(tz) - fzMin + 1;
+                    tail = seedMixedSeamFaceAir(fineType, blocked, queue, tail,
+                            fineIndex(fx, fyMin, fzMin), FINE_STRIDE_Y, countY, 1, countZ, FINE_STRIDE_X, BLOCK_POS_X);
+                }
+            }
+        }
+        for (int ty = -1; ty <= 0; ty++) {
+            int fy = tileFineMax(ty);
+            for (int tx = -1; tx <= 1; tx++) {
+                int fxMin = tileFineMin(tx), countX = tileFineMax(tx) - fxMin + 1;
+                for (int tz = -1; tz <= 1; tz++) {
+                    int fzMin = tileFineMin(tz), countZ = tileFineMax(tz) - fzMin + 1;
+                    tail = seedMixedSeamFaceAir(fineType, blocked, queue, tail,
+                            fineIndex(fxMin, fy, fzMin), FINE_STRIDE_X, countX, 1, countZ, FINE_STRIDE_Y, BLOCK_POS_Y);
+                }
+            }
+        }
+        for (int tz = -1; tz <= 0; tz++) {
+            int fz = tileFineMax(tz);
+            for (int tx = -1; tx <= 1; tx++) {
+                int fxMin = tileFineMin(tx), countX = tileFineMax(tx) - fxMin + 1;
+                for (int ty = -1; ty <= 1; ty++) {
+                    int fyMin = tileFineMin(ty), countY = tileFineMax(ty) - fyMin + 1;
+                    tail = seedMixedSeamFaceAir(fineType, blocked, queue, tail,
+                            fineIndex(fxMin, fyMin, fz), FINE_STRIDE_X, countX, FINE_STRIDE_Y, countY, 1, BLOCK_POS_Z);
+                }
+            }
+        }
+        floodUnblockedIntoNotOpaque(fineType, blocked, queue, tail, FINE_AIR);
+
+        tail = 0;
+        for (int i = 0; i < TOTAL_FINE_CORNERS; i++) {
+            if (FINE_TILE_SEAM_MASK[i] != 0 && fineType[i] == FINE_TRANS_SOLID) {
+                int seamUnblocked = FINE_TILE_SEAM_MASK[i] & ~blocked[i];
+                if (seamUnblocked == 0) {
+                    continue;
+                }
+                if ((seamUnblocked & BLOCK_POS_X) != 0) {
+                    int v = i + FINE_STRIDE_X;
+                    if (fineType[v] == FINE_NOT_OPAQUE) {
+                        fineType[v] = FINE_TRANS_SOLID;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((seamUnblocked & BLOCK_NEG_X) != 0) {
+                    int v = i - FINE_STRIDE_X;
+                    if (fineType[v] == FINE_NOT_OPAQUE) {
+                        fineType[v] = FINE_TRANS_SOLID;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((seamUnblocked & BLOCK_POS_Y) != 0) {
+                    int v = i + FINE_STRIDE_Y;
+                    if (fineType[v] == FINE_NOT_OPAQUE) {
+                        fineType[v] = FINE_TRANS_SOLID;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((seamUnblocked & BLOCK_NEG_Y) != 0) {
+                    int v = i - FINE_STRIDE_Y;
+                    if (fineType[v] == FINE_NOT_OPAQUE) {
+                        fineType[v] = FINE_TRANS_SOLID;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((seamUnblocked & BLOCK_POS_Z) != 0) {
+                    int v = i + 1;
+                    if (fineType[v] == FINE_NOT_OPAQUE) {
+                        fineType[v] = FINE_TRANS_SOLID;
+                        queue[tail++] = v;
+                    }
+                }
+                if ((seamUnblocked & BLOCK_NEG_Z) != 0) {
+                    int v = i - 1;
+                    if (fineType[v] == FINE_NOT_OPAQUE) {
+                        fineType[v] = FINE_TRANS_SOLID;
+                        queue[tail++] = v;
+                    }
+                }
+            }
+        }
+        floodUnblockedIntoNotOpaque(fineType, blocked, queue, tail, FINE_TRANS_SOLID);
     }
 
     private static void buildCoarseCornerTypes(WorkerContext ctx) {
