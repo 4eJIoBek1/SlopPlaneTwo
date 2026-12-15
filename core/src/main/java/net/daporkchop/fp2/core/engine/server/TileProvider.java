@@ -177,8 +177,14 @@ public abstract class TileProvider implements IFarTileProvider {
         int y = pos.minBlockY();
         int z = pos.minBlockZ();
         int sideLength = pos.sideLength();
+        int maxY = y + sideLength;
+        int worldMaxY = this.world().coordLimits().maxY();
+        if (y >= worldMaxY) {
+            y = worldMaxY - 1;
+            maxY = worldMaxY;
+        }
         try (FBlockLevel world = this.world().exactBlockLevelHolder().worldFor(ExactFBlockLevelHolder.AllowGenerationRequirement.DONT_CARE)) {
-            return world.containsAnyData(x, y, z, x + sideLength, y + sideLength, z + sideLength);
+            return world.containsAnyData(x, y, z, x + sideLength, maxY, z + sideLength);
         }
     }
 

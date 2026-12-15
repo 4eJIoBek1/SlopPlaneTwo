@@ -172,9 +172,20 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
             //ensure the original position is contained in the list
             checkState(batchPositions.containsAll(state.positions()), "batch group for %s doesn't contain all of its inputs! given: %s", state.positions(), batchPositions);
 
-            //try to acquire all the positions
-            state.tryAcquire(batchPositions, SharedFutureScheduler.AcquisitionStrategy.TRY_STEAL_EXISTING_OR_CREATE);
+            boolean allowExact = !(FP2_DEBUG && !fp2().globalConfig().debug().exactGeneration());
+            List<TilePos> allowedBatch = batchPositions.stream()
+                    .filter(pos -> state.allPositions().contains(pos)
+                            || (this.provider.canGenerateRough(pos)
+                                && (!allowExact || !this.provider.anyVanillaTerrainExistsAt(pos))))
+                    .collect(Collectors.toList());
+
+            //try to acquire all the allowed positions
+            state.tryAcquire(allowedBatch, SharedFutureScheduler.AcquisitionStrategy.TRY_STEAL_EXISTING_OR_CREATE);
         });
+
+        if (state.considerExit()) {
+            return;
+        }
 
         Recycler<Tile> tileRecycler = Tile.recycler();
         //TODO: T[] tiles = tileRecycler.allocate(state.positions().size(), this.provider.mode()::tileArray);
