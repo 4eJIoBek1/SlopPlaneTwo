@@ -109,6 +109,14 @@ public final class ShaderPackCompat {
         }
 
         /**
+         * @return whether the active framebuffer lacks a stencil buffer (e.g. OptiFine's shader framebuffer {@code dfb}
+         *         when {@code (internal)} or any shader pipeline is enabled, which only attaches {@code GL_DEPTH_COMPONENT})
+         */
+        default boolean hasNoStencilBuffer() {
+            return false;
+        }
+
+        /**
          * Called before drawing the tiles of the given detail level and render pass.
          *
          * @param level the detail level
@@ -166,5 +174,13 @@ public final class ShaderPackCompat {
     public static boolean isActive() {
         Renderer renderer = ShaderPackCompat.renderer;
         return renderer != null && renderer.isActive();
+    }
+
+    /**
+     * @return whether the active framebuffer lacks a stencil buffer (e.g. OptiFine's shader framebuffer {@code dfb})
+     */
+    public static boolean hasNoStencilBuffer() {
+        Renderer renderer = ShaderPackCompat.renderer;
+        return renderer != null && renderer.hasNoStencilBuffer();
     }
 }

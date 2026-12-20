@@ -35,12 +35,14 @@ import net.daporkchop.fp2.core.server.event.GetExactFBlockLevelEvent;
 import net.daporkchop.fp2.core.server.event.GetTerrainGeneratorEvent;
 import net.daporkchop.fp2.core.server.world.ExactFBlockLevelHolder;
 import net.daporkchop.fp2.core.server.world.level.IFarLevelServer;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.client.render.BeaconBeamRenderer1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.bop.BOPRoughGenerator1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.bop.BOPWorldSnapshot1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.ic2.IC2BlockCompat1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.exactfblocklevel.VanillaExactFBlockLevelHolder1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.FlatRoughGenerator1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.EndRoughGenerator1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.NetherRoughGenerator1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.generator.rough.VanillaRoughGenerator1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.server.world.level.FLevelServer1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.util.Util1_12;
@@ -63,6 +65,7 @@ import net.minecraft.world.WorldType;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.gen.ChunkGeneratorEnd;
 import net.minecraft.world.gen.ChunkGeneratorFlat;
+import net.minecraft.world.gen.ChunkGeneratorHell;
 import net.minecraft.world.gen.ChunkGeneratorOverworld;
 import net.minecraftforge.client.event.EntityViewRenderEvent;
 import net.minecraftforge.common.MinecraftForge;
@@ -96,6 +99,7 @@ public class FP2Vanilla1_12 {
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
         fp2().eventBus().register(this); //register self to receive fp2 events
+        MinecraftForge.EVENT_BUS.register(BeaconBeamCache1_12.INSTANCE);
         if (event.getSide().isClient()) {
             registerClientFixes();
         }
@@ -104,6 +108,7 @@ public class FP2Vanilla1_12 {
     @SideOnly(Side.CLIENT)
     private static void registerClientFixes() {
         MinecraftForge.EVENT_BUS.register(new FogEventFix());
+        MinecraftForge.EVENT_BUS.register(new BeaconBeamRenderer1_12.ClientSync());
     }
 
     /**
@@ -366,8 +371,23 @@ public class FP2Vanilla1_12 {
         }
     }
 
-    //the nether intentionally has no rough generator: the far terrain there has to show glowstone, fortresses, lava falls and the like, and the vanilla
-    //  generator is fast enough for the short distances at which the nether is actually visible
+    //Nether rough generator (opt-in via quality.netherRoughGenerator)
+
+    private static boolean isNetherWorld(IFarLevelServer world) {
+        return world.terrainGeneratorInfo().implGenerator() instanceof ChunkGeneratorHell;
+    }
+
+    @FEventHandler(name = "vanilla_generator_rough_nether")
+    public Optional<IFarGeneratorRough> createGeneratorRoughNether(IFarGeneratorRough.CreationEvent event) {
+        if (!FP2Core.fp2().globalConfig().quality().netherRoughGenerator() || !isNetherWorld(event.world())) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(new NetherRoughGenerator1_12(event.world(), event.provider()));
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
+    }
 
     //tile providers
 

@@ -104,6 +104,8 @@ public class OFHelper1_12 {
     private static final MethodHandle OF_SHADERSRENDER_POSTRENDERCHUNKLAYER = !OF ? null : staticHandle("net.optifine.shaders.ShadersRender", void.class, "postRenderChunkLayer", BlockRenderLayer.class);
     private static final MethodHandle OF_SHADERS_BEGINWATER = !OF ? null : staticHandle("net.optifine.shaders.Shaders", void.class, "beginWater");
     private static final MethodHandle OF_SHADERS_ENDWATER = !OF ? null : staticHandle("net.optifine.shaders.Shaders", void.class, "endWater");
+    private static final MethodHandle OF_SHADERS_BEGINBEACON = !OF ? null : staticHandle("net.optifine.shaders.Shaders", void.class, "beginBeacon");
+    private static final MethodHandle OF_SHADERS_ENDBEACON = !OF ? null : staticHandle("net.optifine.shaders.Shaders", void.class, "endBeacon");
 
     private static final Field OF_SHADERS_ISSHADOWPASS_FIELD = !OF ? null : field("net.optifine.shaders.Shaders", "isShadowPass");
     private static final Field OF_SHADERS_PROGRAMSHADOW_FIELD = !OF ? null : field("net.optifine.shaders.Shaders", "ProgramShadow");
@@ -158,6 +160,20 @@ public class OFHelper1_12 {
     @SneakyThrows(Throwable.class)
     public static void of_Shaders_endWater() {
         OF_SHADERS_ENDWATER.invokeExact();
+    }
+
+    @SneakyThrows(Throwable.class)
+    public static void of_Shaders_beginBeacon() {
+        if (OF && OF_SHADERS_BEGINBEACON != null) {
+            OF_SHADERS_BEGINBEACON.invokeExact();
+        }
+    }
+
+    @SneakyThrows(Throwable.class)
+    public static void of_Shaders_endBeacon() {
+        if (OF && OF_SHADERS_ENDBEACON != null) {
+            OF_SHADERS_ENDBEACON.invokeExact();
+        }
     }
 
     @SneakyThrows(Throwable.class)

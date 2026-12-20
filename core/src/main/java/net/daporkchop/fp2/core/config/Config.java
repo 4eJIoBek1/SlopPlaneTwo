@@ -113,6 +113,14 @@ public class Config {
     }
 
     /**
+     * Marks a config field as only visible in the GUI when FP2 debug mode ({@code -Dfp2.debug=true}) is enabled.
+     */
+    @Retention(RUNTIME)
+    @Target(FIELD)
+    public @interface GuiDebugOnly {
+    }
+
+    /**
      * @author DaPorkchop_
      */
     @Retention(RUNTIME)

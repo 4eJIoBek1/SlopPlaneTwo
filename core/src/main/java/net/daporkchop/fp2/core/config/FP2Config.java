@@ -183,6 +183,7 @@ public final class FP2Config implements Cloneable<FP2Config> {
     private final @NonNull Performance performance;
     private final @NonNull Compatibility compatibility;
     private final @NonNull Quality quality;
+    @Config.GuiDebugOnly
     private final @NonNull Debug debug;
 
     private FP2Config() {
@@ -292,17 +293,25 @@ public final class FP2Config implements Cloneable<FP2Config> {
     @With
     @Config.GuiCategories({
             @Config.CategoryMeta(name = "default", title = false),
-            @Config.CategoryMeta(name = Performance.CATEGORY_CLIENT),
+            @Config.CategoryMeta(name = Quality.CATEGORY_CLIENT),
+            @Config.CategoryMeta(name = Quality.CATEGORY_SERVER),
     })
     public static final class Quality implements Cloneable<Quality> {
         static final String CATEGORY_CLIENT = "client";
+        static final String CATEGORY_SERVER = "server";
 
         @Config.RestartRequired(Config.Requirement.WORLD)
         @Config.GuiCategory(CATEGORY_CLIENT)
         private final boolean forceBlockyMesh;
 
+        @Config.RestartRequired(Config.Requirement.WORLD)
+        @Config.GuiCategory(CATEGORY_SERVER)
+        @Config.GuiShowServerValue
+        private final boolean netherRoughGenerator;
+
         Quality() {
             this.forceBlockyMesh = false;
+            this.netherRoughGenerator = false;
         }
 
         @Override

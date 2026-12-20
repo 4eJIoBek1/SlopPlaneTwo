@@ -39,6 +39,7 @@ import net.daporkchop.fp2.core.util.threading.futurecache.IAsyncCache;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.world.chunk.storage.ATAnvilChunkLoader1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.interfaz.world.IMixinWorldServer1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.ic2.IC2BlockCompat1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.BeaconBeamCache1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.region.ThreadSafeRegionFileCache;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vs.ValkyrienSkiesCompat1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.server.world.level.FLevelServer1_12;
@@ -256,9 +257,11 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
         @Override
         protected ChunkWithTileStates1_12 parseNBT(@NonNull Vec2i key, @NonNull Object param, @NonNull NBTTagCompound nbt) {
             Chunk chunk = ((ATAnvilChunkLoader1_12) this.io).invokeCheckedReadChunkFromNBT(this.world, key.x(), key.y(), nbt);
-            return chunk != null && this.isUsable(chunk)
-                    ? new ChunkWithTileStates1_12(chunk, IC2BlockCompat1_12.extractTileEntityStates(chunk, nbt))
-                    : null;
+            if (chunk == null || !this.isUsable(chunk)) {
+                return null;
+            }
+            BeaconBeamCache1_12.scanChunkFromNBT(this.world, chunk, nbt);
+            return new ChunkWithTileStates1_12(chunk, IC2BlockCompat1_12.extractTileEntityStates(chunk, nbt));
         }
 
         @Override
@@ -270,6 +273,7 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
                 return null;
             }
             NBTTagCompound nbt = data.length > 1 && data[1] instanceof NBTTagCompound ? (NBTTagCompound) data[1] : null;
+            BeaconBeamCache1_12.scanChunkFromNBT(this.world, chunk, nbt);
             return new ChunkWithTileStates1_12(chunk, IC2BlockCompat1_12.extractTileEntityStates(chunk, nbt));
         }
 

@@ -527,17 +527,30 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
             boolean shaderPackActiveNow = ShaderPackCompat.isActive();
             ShaderPackCompat.Renderer activeShaderPack = shaderPackActiveNow ? ShaderPackCompat.renderer() : null;
             boolean shadowPass = activeShaderPack != null && activeShaderPack.isShadowPass();
+            boolean noStencil = !shaderPackActiveNow && !shadowPass && ShaderPackCompat.hasNoStencilBuffer();
 
             if (drawableMask.shouldDrawAnythingForLayer(RenderConstants.LAYER_SOLID) || drawableMask.shouldDrawAnythingForLayer(RenderConstants.LAYER_CUTOUT)) {
                 int minLevel = drawableMask.minLevelToDraw();
                 for (int level = minLevel; level < drawableMask.maxLevelToDraw(); level++) {
                     boolean hasSolid = drawableMask.shouldDrawAnythingForLevelLayer(level, RenderConstants.LAYER_SOLID);
                     boolean hasCutout = drawableMask.shouldDrawAnythingForLevelLayer(level, RenderConstants.LAYER_CUTOUT);
+
+                    float levelBiasZ = 0.0f;
+                    float levelBiasW = 0.0f;
+                    if (noStencil && level > minLevel) {
+                        //Without a stencil buffer (e.g. OptiFine's "(internal)" shader FBO), glStencilFunc is a no-op.
+                        //Push coarser levels slightly back in depth so finer LODs always win on overlapping seams
+                        //without clipping distant geometry against the far plane.
+                        float invScale = 1.0f / (1.0f + 0.04f * (level - minLevel));
+                        levelBiasZ = invScale - 1.0f;
+                        levelBiasW = drawArguments.reversedZ ? 0.0f : (1.0f - invScale);
+                    }
+
                     if (hasSolid) {
-                        this.renderSolid(drawArguments, capturedShaderPrograms, level);
+                        this.renderSolid(drawArguments, capturedShaderPrograms, level, levelBiasZ, levelBiasW);
                     }
                     if (hasCutout) {
-                        this.renderCutout(drawArguments, capturedShaderPrograms, level);
+                        this.renderCutout(drawArguments, capturedShaderPrograms, level, levelBiasZ, levelBiasW);
                     }
 
                     //Rescue pass for non-shaderpack stencil path: if a closer coarse tile sits significantly
@@ -545,7 +558,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
                     //  caves when nearby L0 tiles are still loading), allow it to overwrite stencil < level pixels
                     //  only when it beats the stored depth even after pushing its depth back by +(5% * level).
                     //  Normal L0<->L1 seam overlap differs by at most a few blocks (<5%), so L0 still wins seamlessly.
-                    if (!shaderPackActiveNow && !shadowPass && level > minLevel && (hasSolid || hasCutout)) {
+                    if (!shaderPackActiveNow && !shadowPass && !noStencil && level > minLevel && (hasSolid || hasCutout)) {
                         float invScale = 1.0f / (1.0f + 0.05f * level);
                         float biasZ = invScale - 1.0f;
                         float biasW = drawArguments.reversedZ ? 0.0f : (1.0f - invScale);
@@ -610,11 +623,14 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         this.deferredTranslucentDrawArguments = null;
         this.deferredTranslucentShaderPrograms = null;
 
+        boolean noStencil = ShaderPackCompat.hasNoStencilBuffer();
         try (val ignored = this.statePreserverDraw.backup()) {
-            this.preRenderTranslucent(drawArguments);
+            this.preRenderTranslucent(drawArguments, noStencil);
 
-            this.renderTransparentStencilPass(drawableMask, drawArguments, capturedShaderPrograms);
-            this.renderTransparentFragmentPass(drawableMask, drawArguments, capturedShaderPrograms);
+            if (!noStencil) {
+                this.renderTransparentStencilPass(drawableMask, drawArguments, capturedShaderPrograms);
+            }
+            this.renderTransparentFragmentPass(drawableMask, drawArguments, capturedShaderPrograms, noStencil);
 
             this.postRender(drawArguments);
         }
@@ -670,7 +686,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         }
     }
 
-    private void preRenderTranslucent(RenderIndex.DrawArguments drawArguments) {
+    private void preRenderTranslucent(RenderIndex.DrawArguments drawArguments, boolean noStencil) {
         this.renderIndex.preDraw(drawArguments);
 
         //bind uniform buffers
@@ -690,8 +706,12 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
             this.gl.glEnable(GL_CULL_FACE);
         }
 
-        this.gl.glEnable(GL_STENCIL_TEST);
-        this.gl.glStencilMask(0xFF);
+        if (noStencil) {
+            this.gl.glDisable(GL_STENCIL_TEST);
+        } else {
+            this.gl.glEnable(GL_STENCIL_TEST);
+            this.gl.glStencilMask(0xFF);
+        }
     }
 
     private void preRender(RenderIndex.DrawArguments drawArguments) {
@@ -710,6 +730,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         this.levelRenderer.textureUVs().gpuQuadLists().bind(this.gl);
 
         boolean shadowPass = ShaderPackCompat.isActive() && ShaderPackCompat.renderer().isShadowPass();
+        boolean noStencil = ShaderPackCompat.hasNoStencilBuffer();
         if (shadowPass) {
             this.gl.glDisable(GL_CULL_FACE);
             this.gl.glDisable(GL_STENCIL_TEST);
@@ -719,12 +740,16 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
                 this.gl.glEnable(GL_CULL_FACE);
             }
             this.gl.glDepthFunc(drawArguments.reversedZ ? GL_GREATER : GL_LESS);
-            this.gl.glEnable(GL_STENCIL_TEST);
-            this.gl.glStencilMask(0xFF);
+            if (noStencil) {
+                this.gl.glDisable(GL_STENCIL_TEST);
+            } else {
+                this.gl.glEnable(GL_STENCIL_TEST);
+                this.gl.glStencilMask(0xFF);
 
-            //clear stencil buffer to 0 (higher values = finer LOD, 0x80 bit = translucent water)
-            this.gl.glClearStencil(0);
-            this.gl.glClear(GL_STENCIL_BUFFER_BIT);
+                //clear stencil buffer to 0 (higher values = finer LOD, 0x80 bit = translucent water)
+                this.gl.glClearStencil(0);
+                this.gl.glClear(GL_STENCIL_BUFFER_BIT);
+            }
         }
     }
 
@@ -739,19 +764,25 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         }
     }
 
-    private void renderSolid(RenderIndex.DrawArguments drawArguments, CapturedShaderPrograms capturedShaderPrograms, int level) {
+    private void renderSolid(RenderIndex.DrawArguments drawArguments, CapturedShaderPrograms capturedShaderPrograms, int level, float biasZ, float biasW) {
         //GlStateManager.disableAlpha();
 
         boolean shadowPass = ShaderPackCompat.isActive() && ShaderPackCompat.renderer().isShadowPass();
-        if (!shadowPass) {
+        if (!shadowPass && !ShaderPackCompat.hasNoStencilBuffer()) {
             this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
             this.gl.glStencilFunc(GL_GEQUAL, EngineConstants.MAX_LODS - level, 0x7F);
         }
 
         val shader = capturedShaderPrograms.blockShaderProgram;
         val uniformSetter = shader.bindUnsafe();
-        setDepthBias(shader, uniformSetter, 0.0f, 0.0f);
-        this.renderIndex.draw(drawArguments, level, RenderConstants.LAYER_SOLID, shader, uniformSetter);
+        setDepthBias(shader, uniformSetter, biasZ, biasW);
+        try {
+            this.renderIndex.draw(drawArguments, level, RenderConstants.LAYER_SOLID, shader, uniformSetter);
+        } finally {
+            if (biasZ != 0.0f || biasW != 0.0f) {
+                setDepthBias(shader, uniformSetter, 0.0f, 0.0f);
+            }
+        }
 
         //GlStateManager.enableAlpha();
     }
@@ -767,19 +798,25 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         }
     }
 
-    private void renderCutout(RenderIndex.DrawArguments drawArguments, CapturedShaderPrograms capturedShaderPrograms, int level) {
+    private void renderCutout(RenderIndex.DrawArguments drawArguments, CapturedShaderPrograms capturedShaderPrograms, int level, float biasZ, float biasW) {
         //MC.getTextureManager().getTexture(TextureMap.LOCATION_BLOCKS_TEXTURE).setBlurMipmap(false, MC.gameSettings.mipmapLevels > 0);
 
         boolean shadowPass = ShaderPackCompat.isActive() && ShaderPackCompat.renderer().isShadowPass();
-        if (!shadowPass) {
+        if (!shadowPass && !ShaderPackCompat.hasNoStencilBuffer()) {
             this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
             this.gl.glStencilFunc(GL_GEQUAL, EngineConstants.MAX_LODS - level, 0x7F);
         }
 
         val shader = capturedShaderPrograms.blockCutoutShaderProgram;
         val uniformSetter = shader.bindUnsafe();
-        setDepthBias(shader, uniformSetter, 0.0f, 0.0f);
-        this.renderIndex.draw(drawArguments, level, RenderConstants.LAYER_CUTOUT, shader, uniformSetter);
+        setDepthBias(shader, uniformSetter, biasZ, biasW);
+        try {
+            this.renderIndex.draw(drawArguments, level, RenderConstants.LAYER_CUTOUT, shader, uniformSetter);
+        } finally {
+            if (biasZ != 0.0f || biasW != 0.0f) {
+                setDepthBias(shader, uniformSetter, 0.0f, 0.0f);
+            }
+        }
 
         //MC.getTextureManager().getTexture(TextureMap.LOCATION_BLOCKS_TEXTURE).restoreLastBlurMipmap();
     }
@@ -832,10 +869,13 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         this.gl.glColorMask(true, true, true, true);
     }
 
-    private void renderTransparentFragmentPass(RenderIndex.DrawableMask drawableMask, RenderIndex.DrawArguments drawArguments, CapturedShaderPrograms capturedShaderPrograms) {
+    private void renderTransparentFragmentPass(RenderIndex.DrawableMask drawableMask, RenderIndex.DrawArguments drawArguments, CapturedShaderPrograms capturedShaderPrograms, boolean noStencil) {
         this.gl.glEnable(GL_BLEND);
         this.gl.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
-        this.gl.glDepthFunc(drawArguments.reversedZ ? GL_GREATER : GL_LEQUAL);
+        this.gl.glDepthMask(true);
+        this.gl.glDepthFunc(noStencil
+                ? (drawArguments.reversedZ ? GL_GREATER : GL_LESS)
+                : (drawArguments.reversedZ ? GL_GREATER : GL_LEQUAL));
 
         //GlStateManager.alphaFunc(GL_GREATER, 0.1f);
 
@@ -843,13 +883,31 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         val uniformSetter = shader.bindUnsafe();
         setDepthBias(shader, uniformSetter, 0.0f, 0.0f);
 
-        this.gl.glStencilMask(0);
-        this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-        for (int level = drawableMask.minLevelToDraw(); level < drawableMask.maxLevelToDraw(); level++) {
-            if (drawableMask.shouldDrawAnythingForLevelLayer(level, RenderConstants.LAYER_TRANSPARENT)) {
-                this.gl.glStencilFunc(GL_EQUAL, 0x80 | (EngineConstants.MAX_LODS - level), 0xFF);
-                this.renderIndex.draw(drawArguments, level, RenderConstants.LAYER_TRANSPARENT, shader, uniformSetter);
+        if (!noStencil) {
+            this.gl.glStencilMask(0);
+            this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+        }
+        int minLevel = drawableMask.minLevelToDraw();
+        try {
+            for (int level = minLevel; level < drawableMask.maxLevelToDraw(); level++) {
+                if (drawableMask.shouldDrawAnythingForLevelLayer(level, RenderConstants.LAYER_TRANSPARENT)) {
+                    if (noStencil) {
+                        if (level > minLevel) {
+                            float invScale = 1.0f / (1.0f + 0.04f * (level - minLevel));
+                            float biasZ = invScale - 1.0f;
+                            float biasW = drawArguments.reversedZ ? 0.0f : (1.0f - invScale);
+                            setDepthBias(shader, uniformSetter, biasZ, biasW);
+                        } else {
+                            setDepthBias(shader, uniformSetter, 0.0f, 0.0f);
+                        }
+                    } else {
+                        this.gl.glStencilFunc(GL_EQUAL, 0x80 | (EngineConstants.MAX_LODS - level), 0xFF);
+                    }
+                    this.renderIndex.draw(drawArguments, level, RenderConstants.LAYER_TRANSPARENT, shader, uniformSetter);
+                }
             }
+        } finally {
+            setDepthBias(shader, uniformSetter, 0.0f, 0.0f);
         }
 
         this.gl.glDisable(GL_BLEND);

@@ -27,6 +27,7 @@ import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.client.ATMinecraft1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.interfaz.client.network.IMixinEntityRenderer1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.interfaz.client.renderer.IMixinRenderGlobal1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.client.TerrainRenderingBlockedTracker1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.client.render.BeaconBeamRenderer1_12;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.renderer.GlStateManager;
@@ -200,6 +201,7 @@ abstract class MixinRenderGlobal1_12 implements IMixinRenderGlobal1_12 {
         });
 
         GL11.glDisable(GL11.GL_STENCIL_TEST);
+        BeaconBeamRenderer1_12.renderLodBeacons(this.mc, partialTicks);
         GlStateManager.depthMask(false);
     }
 

@@ -94,6 +94,12 @@ public final class OFShaderPackRenderer1_12 implements ShaderPackCompat.Renderer
     }
 
     @Override
+    public boolean hasNoStencilBuffer() {
+        //OptiFine's shader framebuffer (dfb) only attaches GL_DEPTH_COMPONENT without a stencil buffer, even for "(internal)".
+        return OF && of_Config_isShaders();
+    }
+
+    @Override
     public void beginPass(int level, int pass) {
         if (this.isShadowPass()) {
             //During the shadow pass, Shaders.useProgram() forces ProgramShadow and returns early when activeProgram is

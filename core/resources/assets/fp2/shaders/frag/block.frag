@@ -55,6 +55,17 @@ vec4 computeBlockColor(vec3 normal) {
     //shading
     frag_color.rgb *= diffuseLight(normal);
 
+#ifndef FP2_CUTOUT
+    //At L6+ (voxel size >= 64 > seaLevel), water and seabed cross zero on the same y=[0,1] edge so no opaque seabed
+    //quad exists underneath translucent water; composite over a dark underwater seabed color and make opaque so the
+    //bright sky behind it doesn't bleed through and shift L6+ oceans to light-blue.
+    if (fs_in_level >= 6 && frag_color.a < 0.99) {
+        vec3 seabedColor = texture(LIGHTMAP_SAMPLER_NAME, vec2(0.03125, 0.03125)).rgb * 0.35;
+        frag_color.rgb = frag_color.rgb * frag_color.a + seabedColor * (1.0 - frag_color.a);
+        frag_color.a = 1.0;
+    }
+#endif
+
     return frag_color;
 }
 

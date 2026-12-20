@@ -45,6 +45,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static net.daporkchop.fp2.core.FP2Core.*;
+import static net.daporkchop.fp2.core.debug.FP2Debug.*;
 import static net.daporkchop.lib.common.util.PValidation.*;
 import static net.daporkchop.lib.common.util.PorkUtil.*;
 
@@ -79,6 +80,7 @@ public class ConfigGuiScreen extends AbstractTitledGuiScreen {
                         (a, b) -> null);
 
         Map<Config.CategoryMeta, List<GuiElement>> elementsByCategory = ConfigHelper.getConfigPropertyFields(access.type())
+                .filter(field -> FP2_DEBUG || !field.isAnnotationPresent(Config.GuiDebugOnly.class))
                 .collect(Collectors.groupingBy(
                         field -> {
                             String categoryName = Optional.ofNullable(field.getAnnotation(Config.GuiCategory.class)).map(Config.GuiCategory::value).orElse("default");
