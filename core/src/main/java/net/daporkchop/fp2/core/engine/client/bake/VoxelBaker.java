@@ -51,7 +51,8 @@ import static net.daporkchop.fp2.core.util.math.MathUtil.*;
  * @author DaPorkchop_
  */
 public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
-    protected static final int COARSE_SEAM_SEARCH_RADIUS = 2;
+    protected static final int COARSE_SEAM_SEARCH_RADIUS = 4;
+    private static final int[] EDGE_FALLBACK_ORDER = { 1, 0, 2 };
 
     protected static int vertexMapIndex(int dx, int dy, int dz, int i, int edge) {
         int j = CONNECTION_INDICES[i];
@@ -218,6 +219,7 @@ public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
     protected void writeIndices(Tile[] srcs, Tile src, int baseX, int baseY, int baseZ, int level, int[] map, AttributeWriter<VoxelLocalAttributes> verts, IndexWriter[] indices) {
         final TileData data = new TileData();
         final TileData probe = new TileData();
+        final int[] matchedNyOut = new int[1];
 
         for (int j = 0; j < src.count(); j++) {
             int voxelPos = src.get(j, data);
@@ -243,55 +245,135 @@ public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
                 int c1 = map[vertexMapIndex(dx, dy, dz, base + 2, edge)];
                 int oppositeCorner = map[vertexMapIndex(dx, dy, dz, base + 3, edge)];
 
+                int nyC0 = dy;
+                int nyC1 = dy;
+                int nyOpp = dy;
                 if (c0 < 0 || c1 < 0 || oppositeCorner < 0) {
                     if (level == 0) {
                         continue; //skip if any of the vertices are missing
                     }
                     int faceState = data.states[edge];
-                    if (this.levelRenderer.isFoliage(faceState)) {
+                    if (level == 1 && this.levelRenderer.isFoliage(faceState)
+                            && this.hasLowerHorizontalSurface(srcs, probe, dx, dy, dz)) {
                         continue;
                     }
                     int faceRenderType = this.levelRenderer.renderTypeForState(faceState);
                     if (c0 < 0) {
-                        c0 = this.findOrAppendCoarseSeamVertex(srcs, probe, data, dx, dy, dz, base + 1, edge, faceState, faceRenderType, baseX, baseY, baseZ, level, verts);
+                        c0 = this.findOrAppendCoarseSeamVertex(srcs, probe, data, dx, dy, dz, base + 1, edge, faceState, faceRenderType, baseX, baseY, baseZ, level, verts, false, matchedNyOut);
                         if (c0 < 0) {
                             continue;
                         }
+                        nyC0 = matchedNyOut[0];
                     }
                     if (c1 < 0) {
-                        c1 = this.findOrAppendCoarseSeamVertex(srcs, probe, data, dx, dy, dz, base + 2, edge, faceState, faceRenderType, baseX, baseY, baseZ, level, verts);
+                        c1 = this.findOrAppendCoarseSeamVertex(srcs, probe, data, dx, dy, dz, base + 2, edge, faceState, faceRenderType, baseX, baseY, baseZ, level, verts, false, matchedNyOut);
                         if (c1 < 0) {
                             continue;
                         }
+                        nyC1 = matchedNyOut[0];
                     }
                     if (oppositeCorner < 0) {
-                        oppositeCorner = this.findOrAppendCoarseSeamVertex(srcs, probe, data, dx, dy, dz, base + 3, edge, faceState, faceRenderType, baseX, baseY, baseZ, level, verts);
+                        oppositeCorner = this.findOrAppendCoarseSeamVertex(srcs, probe, data, dx, dy, dz, base + 3, edge, faceState, faceRenderType, baseX, baseY, baseZ, level, verts, false, matchedNyOut);
                         if (oppositeCorner < 0) {
                             continue;
                         }
+                        nyOpp = matchedNyOut[0];
                     }
                 }
 
-                IndexWriter buf = indices[this.levelRenderer.renderTypeForState(data.states[edge])];
+                int faceState = data.states[edge];
+                int faceRenderType = this.levelRenderer.renderTypeForState(faceState);
+                IndexWriter buf = indices[faceRenderType];
 
                 boolean water = false; //TODO: isWater(data.states[edge]);
                 if (water) {
                     edges |= EDGE_DIR_BOTH << (edge << 1);
                 }
 
-                if ((edges & (EDGE_DIR_NEGATIVE << (edge << 1))) != 0) { //the face has the negative bit set
-                    if ((edges & (EDGE_DIR_POSITIVE << (edge << 1))) != 0) { //the positive bit is set as well, output the face once before flipping
-                        this.appendQuad(buf, oppositeCorner, c0, c1, provoking);
+                // If a coarse horizontal surface quad connects across a tile border to neighbor vertices that have
+                // no active horizontal surface (e.g. passive cliff corner vertices with edges==0 at x=0/z=0 while
+                // the neighbor's actual horizontal surface sits 1..4 voxels higher/lower at x=4/z=4), emit a
+                // watertight stitch quad from those border vertices to the neighbor's horizontal surface without
+                // disturbing the primary quad — skipping the stitch when the neighbor already emits that exact
+                // vertical wall face (to avoid duplicate quads / z-fighting on normal hills and cliffs).
+                int stitchC0 = c0;
+                int stitchC1 = c1;
+                int stitchOpp = oppositeCorner;
+                if (level >= 1 && edge == 1 && (dx == T_VOXELS - 1 || dz == T_VOXELS - 1)
+                        && !(level == 1 && this.levelRenderer.isFoliage(faceState) && this.hasLowerHorizontalSurface(srcs, probe, dx, dy, dz))) {
+                    if (dz == T_VOXELS - 1) {
+                        int r = this.maybeFindSurfaceSeamTarget(srcs, probe, data, dx, dy, dz, base + 1, edge, faceState, faceRenderType, baseX, baseY, baseZ, level, verts, matchedNyOut);
+                        if (r >= 0) {
+                            stitchC0 = r;
+                            nyC0 = matchedNyOut[0];
+                        }
                     }
-
-                    //flip the face around
-                    int i = c0;
-                    c0 = c1;
-                    c1 = i;
+                    if (dx == T_VOXELS - 1) {
+                        int r = this.maybeFindSurfaceSeamTarget(srcs, probe, data, dx, dy, dz, base + 2, edge, faceState, faceRenderType, baseX, baseY, baseZ, level, verts, matchedNyOut);
+                        if (r >= 0) {
+                            stitchC1 = r;
+                            nyC1 = matchedNyOut[0];
+                        }
+                    }
+                    {
+                        int r = this.maybeFindSurfaceSeamTarget(srcs, probe, data, dx, dy, dz, base + 3, edge, faceState, faceRenderType, baseX, baseY, baseZ, level, verts, matchedNyOut);
+                        if (r >= 0) {
+                            stitchOpp = r;
+                            nyOpp = matchedNyOut[0];
+                        }
+                    }
                 }
 
+                this.emitOrientedQuad(buf, edges, edge, oppositeCorner, c0, c1, provoking);
+
+                boolean upwardHoriz = (data.edges & (EDGE_DIR_POSITIVE << 2)) != 0;
+                if (dx == T_VOXELS - 1 && (stitchC1 != c1 || stitchOpp != oppositeCorner)) {
+                    int oppSpanNy = stitchOpp != oppositeCorner ? nyOpp : dy;
+                    if (stitchC1 != c1 && stitchOpp != oppositeCorner && (nyC1 - dy) * (nyOpp - dy) < 0) {
+                        // Opposite vertical directions: split into two non-overlapping triangles instead of a bowtie.
+                        this.emitOrientedQuad(buf, edges, edge, oppositeCorner, c1, oppositeCorner, stitchC1);
+                        if (!this.neighborHasVerticalWall(srcs, probe, 1, 0, 0, dz, dy, oppSpanNy, 0, upwardHoriz)) {
+                            this.emitOrientedQuad(buf, edges, edge, c1, c1, oppositeCorner, stitchOpp);
+                        }
+                    } else if (!this.neighborHasVerticalWall(srcs, probe, 1, 0, 0, dz, dy, oppSpanNy, 0, upwardHoriz)) {
+                        // Rotate quad indices (preserving exact winding/normal) so a freshly appended stitch vertex
+                        // (guaranteed to carry valid faceState, light, and biome tint) is always the provoking vertex.
+                        if (stitchC1 != c1) {
+                            this.emitOrientedQuad(buf, edges, edge, oppositeCorner, c1, stitchOpp, stitchC1);
+                        } else {
+                            this.emitOrientedQuad(buf, edges, edge, c1, stitchC1, oppositeCorner, stitchOpp);
+                        }
+                    }
+                }
+                if (dz == T_VOXELS - 1 && (stitchC0 != c0 || stitchOpp != oppositeCorner)) {
+                    int oppSpanNy = stitchOpp != oppositeCorner ? nyOpp : dy;
+                    if (stitchC0 != c0 && stitchOpp != oppositeCorner && (nyC0 - dy) * (nyOpp - dy) < 0) {
+                        this.emitOrientedQuad(buf, edges, edge, oppositeCorner, oppositeCorner, c0, stitchC0);
+                        if (!this.neighborHasVerticalWall(srcs, probe, 0, 1, dx, 0, dy, oppSpanNy, 2, upwardHoriz)) {
+                            this.emitOrientedQuad(buf, edges, edge, c0, oppositeCorner, c0, stitchOpp);
+                        }
+                    } else if (!this.neighborHasVerticalWall(srcs, probe, 0, 1, dx, 0, dy, oppSpanNy, 2, upwardHoriz)) {
+                        if (stitchC0 != c0) {
+                            this.emitOrientedQuad(buf, edges, edge, oppositeCorner, stitchOpp, c0, stitchC0);
+                        } else {
+                            this.emitOrientedQuad(buf, edges, edge, c0, oppositeCorner, stitchC0, stitchOpp);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void emitOrientedQuad(IndexWriter buf, int edges, int edge, int oppositeCorner, int c0, int c1, int provoking) {
+        if ((edges & (EDGE_DIR_NEGATIVE << (edge << 1))) != 0) { //the face has the negative bit set
+            if ((edges & (EDGE_DIR_POSITIVE << (edge << 1))) != 0) { //the positive bit is set as well, output the face once before flipping
                 this.appendQuad(buf, oppositeCorner, c0, c1, provoking);
             }
+
+            //flip the face around
+            this.appendQuad(buf, oppositeCorner, c1, c0, provoking);
+        } else {
+            this.appendQuad(buf, oppositeCorner, c0, c1, provoking);
         }
     }
 
@@ -299,8 +381,7 @@ public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
         if (((probe.edges >> (preferredEdge << 1)) & EDGE_DIR_MASK) != EDGE_DIR_NONE && probe.states[preferredEdge] != 0) {
             return probe.states[preferredEdge];
         }
-        int[] order = { 1, 0, 2 };
-        for (int candidateEdge : order) {
+        for (int candidateEdge : EDGE_FALLBACK_ORDER) {
             if (((probe.edges >> (candidateEdge << 1)) & EDGE_DIR_MASK) != EDGE_DIR_NONE && probe.states[candidateEdge] != 0) {
                 return probe.states[candidateEdge];
             }
@@ -308,9 +389,103 @@ public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
         return 0;
     }
 
+    private boolean hasLowerHorizontalSurface(Tile[] srcs, TileData probe, int dx, int dy, int dz) {
+        Tile tileSame = srcs[0];
+        Tile tileDown = srcs.length >= 12 ? srcs[8] : null;
+        for (int dist = 1; dist <= COARSE_SEAM_SEARCH_RADIUS; dist++) {
+            int ny = dy - dist;
+            Tile tile = ny < 0 ? tileDown : tileSame;
+            int ly = ny < 0 ? ny + T_VOXELS : ny;
+            if (tile != null && tile.get(dx, ly, dz, probe)
+                    && (probe.edges & (EDGE_DIR_POSITIVE << 2)) != 0
+                    && BlockLevelConstants.unpackSkyLight(probe.light) > 0
+                    && !this.levelRenderer.isFoliage(probe.states[1])) {
+                // Ensure the lower ground surface actually has its in-tile border partner so it can emit a quad
+                if (dx == T_VOXELS - 1 && dz < T_VOXELS - 1 && !tile.get(dx, ly, dz + 1, probe)) {
+                    continue;
+                }
+                if (dz == T_VOXELS - 1 && dx < T_VOXELS - 1 && !tile.get(dx + 1, ly, dz, probe)) {
+                    continue;
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean neighborHasVerticalWall(Tile[] srcs, TileData probe, int bx, int bz, int lx, int lz, int dy, int nyOpp, int wallEdge, boolean upwardHoriz) {
+        // Both wallEdge==0 at (0, wallY, dz) and wallEdge==2 at (dx, wallY, 0) test the dual-contouring edge
+        // at the oppositeCorner side (z = dz+1 / x = dx+1), so the neighbor owns vertical wall quads across
+        // [min(dy, nyOpp), max(dy, nyOpp)). Checking up to max(nyA, nyB) would falsely return false on sloped
+        // cliffs where |nyA - dy| > |nyOpp - dy| and emit a coplanar overlapping stitch quad (z-fighting).
+        int yMin = Math.min(dy, nyOpp);
+        int yMax = Math.max(dy, nyOpp);
+        if (yMin >= yMax) {
+            return false;
+        }
+        // For an upward-facing horizontal surface:
+        //   - when the neighbor's surface is higher than dy, the visible wall faces -X/-Z (EDGE_DIR_NEGATIVE);
+        //   - when the neighbor's surface is lower than dy, the visible wall faces +X/+Z (EDGE_DIR_POSITIVE).
+        // For a downward-facing ceiling surface, the visible wall direction is reversed.
+        // A neighbor wall facing the opposite way would be back-face culled from the open side and leave a hole.
+        int requiredDir = ((yMax > dy) == upwardHoriz) ? EDGE_DIR_NEGATIVE : EDGE_DIR_POSITIVE;
+        int requiredMask = requiredDir << (wallEdge << 1);
+
+        Tile tileSame = srcs[(bx << 2) | bz];
+        Tile tileUp = srcs[(bx << 2) | 2 | bz];
+        Tile tileDown = srcs.length >= 12 ? srcs[8 | (bx << 1) | bz] : null;
+        for (int wallY = yMin; wallY < yMax; wallY++) {
+            Tile tile = wallY < 0 ? tileDown : (wallY < T_VOXELS ? tileSame : tileUp);
+            int ly = wallY < 0 ? wallY + T_VOXELS : (wallY < T_VOXELS ? wallY : wallY - T_VOXELS);
+            if (tile == null || ly < 0 || ly >= T_VOXELS || !tile.get(lx, ly, lz, probe)) {
+                return false;
+            }
+            if ((probe.edges & requiredMask) == 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /**
-     * Bridges a missing border corner vertex on coarse LODs ({@code level >= 1}) when an adjacent tile
-     * (e.g. clustering scaler vs rough generator) placed the surface within {@link #COARSE_SEAM_SEARCH_RADIUS}
+     * When a coarse horizontal surface quad ({@code edge == 1}) reaches across a tile border into a neighbor
+     * voxel at the same {@code gy} that has no active horizontal surface ({@code e1 == 0}, e.g. a passive cliff
+     * corner with {@code edges == 0} placed near {@code x=0/z=0} by the neighbor while its actual horizontal
+     * surface sits 1..4 voxels higher or lower at {@code x=4/z=4}), find the neighbor's matching-sky horizontal
+     * surface so a watertight stitch quad can seal the gap.
+     */
+    protected int maybeFindSurfaceSeamTarget(
+            Tile[] srcs, TileData probe, TileData data,
+            int dx, int dy, int dz, int i, int edge,
+            int faceState, int faceRenderType,
+            int baseX, int baseY, int baseZ, int level,
+            AttributeWriter<VoxelLocalAttributes> verts, int[] matchedNyOut) {
+        int j = CONNECTION_INDICES[i];
+        int gx = dx + ((j >> 2) & 1);
+        int gy = dy + ((j >> 1) & 1);
+        int gz = dz + (j & 1);
+
+        if ((gx != T_VOXELS && gz != T_VOXELS) || gy >= T_VOXELS) {
+            return -1;
+        }
+
+        int bx = gx >> T_SHIFT;
+        int bz = gz >> T_SHIFT;
+        Tile tileSame = srcs[(bx << 2) | bz];
+        if (tileSame == null || !tileSame.get(gx & T_MASK, gy, gz & T_MASK, probe)) {
+            return -1;
+        }
+        int wantHorizDir = (data.edges >> 2) & EDGE_DIR_MASK;
+        if ((((probe.edges >> 2) & EDGE_DIR_MASK) & wantHorizDir) != 0) {
+            return -1; //neighbor already has a matching-direction horizontal surface right at gy
+        }
+
+        return this.findOrAppendCoarseSeamVertex(srcs, probe, data, dx, dy, dz, i, edge, faceState, faceRenderType, baseX, baseY, baseZ, level, verts, true, matchedNyOut);
+    }
+
+    /**
+     * Bridges a missing or non-surface border corner vertex on coarse LODs ({@code level >= 1}) when an adjacent
+     * tile (e.g. clustering scaler vs rough generator) placed the surface within {@link #COARSE_SEAM_SEARCH_RADIUS}
      * voxels above or below.
      */
     protected int findOrAppendCoarseSeamVertex(
@@ -318,7 +493,9 @@ public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
             int dx, int dy, int dz, int i, int edge,
             int faceState, int faceRenderType,
             int baseX, int baseY, int baseZ, int level,
-            AttributeWriter<VoxelLocalAttributes> verts) {
+            AttributeWriter<VoxelLocalAttributes> verts,
+            boolean requireSurfaceMatch,
+            int[] matchedNyOut) {
         int j = CONNECTION_INDICES[i];
         int gx = dx + ((j >> 2) & 1);
         int gy = dy + ((j >> 1) & 1);
@@ -336,26 +513,23 @@ public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
         Tile tileSame = srcs[(bx << 2) | bz];
         Tile tileUp = srcs[(bx << 2) | 2 | bz];
         Tile tileDown = srcs.length >= 12 ? srcs[8 | (bx << 1) | bz] : null;
-        if ((gy < T_VOXELS && tileSame == null) || (tileSame == null && tileUp == null && tileDown == null)) {
+        if (tileSame == null && tileUp == null && tileDown == null) {
             return -1;
         }
 
         boolean wantTranslucent = faceRenderType == RenderConstants.LAYER_TRANSPARENT;
-        boolean found = false;
+        boolean wantSky = BlockLevelConstants.unpackSkyLight(data.light) > 0;
+        int wantHorizDir = edge == 1 ? ((data.edges >> 2) & EDGE_DIR_MASK) : EDGE_DIR_MASK;
+        int bestScore = Integer.MAX_VALUE;
         int matchedNy = 0;
         int matchedX = 0;
         int matchedY = 0;
         int matchedZ = 0;
 
-        boolean haveFallback = false;
-        int fallbackNy = 0;
-        int fallbackX = 0;
-        int fallbackY = 0;
-        int fallbackZ = 0;
-
         SEARCH:
         for (int dist = 1; dist <= COARSE_SEAM_SEARCH_RADIUS; dist++) {
-            for (int sign = -1; sign <= 1; sign += 2) {
+            for (int s = 0; s < 2; s++) {
+                int sign = wantSky ? (s == 0 ? 1 : -1) : (s == 0 ? -1 : 1);
                 int ny = gy + dist * sign;
                 Tile tile = ny < 0 ? tileDown : (ny < T_VOXELS ? tileSame : tileUp);
                 int ly = ny < 0 ? ny + T_VOXELS : (ny < T_VOXELS ? ny : ny - T_VOXELS);
@@ -363,50 +537,56 @@ public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
                     continue;
                 }
 
-                if (probe.edges != 0) {
-                    int probeState = primaryActiveState(probe, edge);
-                    if (probeState == 0) {
-                        continue;
-                    }
-                    if ((this.levelRenderer.renderTypeForState(probeState) == RenderConstants.LAYER_TRANSPARENT) != wantTranslucent) {
-                        continue;
-                    }
-                    if (this.levelRenderer.isFoliage(probeState)) {
-                        if (!haveFallback) {
-                            haveFallback = true;
-                            fallbackNy = ny;
-                            fallbackX = probe.x;
-                            fallbackY = probe.y;
-                            fallbackZ = probe.z;
-                        }
-                        continue;
-                    }
-                } else if (wantTranslucent) {
+                boolean probeSky = BlockLevelConstants.unpackSkyLight(probe.light) > 0;
+                boolean skyMatches = probeSky == wantSky;
+                boolean hasHorizSurface = ((((probe.edges >> 2) & EDGE_DIR_MASK) & wantHorizDir) != 0);
+                if (requireSurfaceMatch && ((wantSky && !probeSky) || !hasHorizSurface)) {
                     continue;
                 }
 
-                found = true;
-                matchedNy = ny;
-                matchedX = probe.x;
-                matchedY = probe.y;
-                matchedZ = probe.z;
-                break SEARCH;
+                boolean hasPreferredSurface = edge == 1 ? hasHorizSurface : (probe.edges != 0);
+                int tier;
+                if (hasPreferredSurface) {
+                    int probeState = primaryActiveState(probe, edge);
+                    if (probeState != 0) {
+                        boolean sameLayer = (this.levelRenderer.renderTypeForState(probeState) == RenderConstants.LAYER_TRANSPARENT) == wantTranslucent;
+                        boolean foliage = this.levelRenderer.isFoliage(probeState);
+                        if (skyMatches) {
+                            tier = sameLayer ? (foliage ? 1 : 0) : 2;
+                        } else {
+                            tier = sameLayer ? (foliage ? 5 : 4) : 6;
+                        }
+                    } else {
+                        tier = skyMatches ? 3 : 7;
+                    }
+                } else {
+                    tier = skyMatches ? 3 : 7;
+                }
+
+                int score = (tier << 4) | dist;
+                if (score < bestScore) {
+                    bestScore = score;
+                    matchedNy = ny;
+                    matchedX = probe.x;
+                    matchedY = probe.y;
+                    matchedZ = probe.z;
+                    if (score == 1) { //tier 0, dist 1: optimal match
+                        break SEARCH;
+                    }
+                }
             }
         }
 
-        if (!found) {
-            if (!haveFallback) {
-                return -1;
-            }
-            matchedNy = fallbackNy;
-            matchedX = fallbackX;
-            matchedY = fallbackY;
-            matchedZ = fallbackZ;
+        if (bestScore == Integer.MAX_VALUE) {
+            return -1;
+        }
+        if (matchedNyOut != null) {
+            matchedNyOut[0] = matchedNy;
         }
 
         final int fractMask = this.forceBlockyMesh ? 0 : -1;
         int px = (gx << POS_FRACT_SHIFT) + (matchedX & fractMask);
-        int py = Math.max(0, (matchedNy << POS_FRACT_SHIFT) + (matchedY & fractMask));
+        int py = Math.min(255, Math.max(0, (matchedNy << POS_FRACT_SHIFT) + (matchedY & fractMask)));
         int pz = (gz << POS_FRACT_SHIFT) + (matchedZ & fractMask);
 
         int blockLight = BlockLevelConstants.unpackBlockLight(data.light);
