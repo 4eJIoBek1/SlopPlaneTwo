@@ -182,6 +182,7 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
         final int[] notOpaqueSeeds = new int[TOTAL_FINE_CORNERS];
         final byte[] emptyTileResolvedType = new byte[27];
         final int[] emptyTileVotes = new int[4];
+        final int[] emptyTileVotesUp = new int[4];
         int wave1Tail;
         int waterSeedCount;
         int notOpaqueCount;
@@ -350,6 +351,19 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
                         if (stripArtificialWorldFloorCap && vy == 0
                                 && ((edges >> 2) & EDGE_DIR_MASK) == EDGE_DIR_NEGATIVE
                                 && data.light == 0) {
+                            ctx.tileHasSeed |= (1 << tIdx);
+                            int floorIdx = fineIndex(vx + 1, 1, vz + 1);
+                            int floorState = data.states[1];
+                            if (stateData.isWater(floorState)) {
+                                if (ctx.defaultWaterState == 0) {
+                                    ctx.defaultWaterState = floorState;
+                                    ctx.defaultWaterBL = (data.biome << 8) | (data.light & 0xFF);
+                                }
+                                ctx.waterSeeds[ctx.waterSeedCount++] = floorIdx;
+                            } else {
+                                seedFineCorner(ctx, floorIdx,
+                                        stateData.type(floorState) == BLOCK_TYPE_TRANSPARENT ? FINE_TRANS_SOLID : FINE_OPAQUE);
+                            }
                             edges &= ~(EDGE_DIR_MASK << 2);
                             if (edges == 0) {
                                 continue;
@@ -578,7 +592,8 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
     private static boolean isArtificialWorldFloorCap(Tile[] srcTiles, TileData scratch) {
         for (int tx = -1; tx <= 1; tx++) {
             for (int tz = -1; tz <= 1; tz++) {
-                if (srcTiles[(tx + 1) * 9 + (tz + 1)] != null) {
+                Tile below = srcTiles[(tx + 1) * 9 + (tz + 1)];
+                if (below != null && below.count() > 0) {
                     return false;
                 }
             }
@@ -1032,6 +1047,49 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
         }
     }
 
+    private static byte classifyVerticalFaceVotes(int[] downVotes, int[] upVotes) {
+        int downSolid = downVotes[0];
+        int downNonSolid = downVotes[1] + downVotes[2] + downVotes[3];
+        int downTotal = downSolid + downNonSolid;
+
+        int upSolid = upVotes[0];
+        int upNonSolid = upVotes[1] + upVotes[2] + upVotes[3];
+        int upTotal = upSolid + upNonSolid;
+
+        int solid = downSolid + upSolid;
+        int water = downVotes[1] + upVotes[1];
+        int air = downVotes[2] + upVotes[2];
+        int notOpaque = downVotes[3] + upVotes[3];
+        if (solid + water + air + notOpaque == 0) {
+            return FINE_UNKNOWN;
+        }
+        if (solid > 0 && water == 0 && air == 0 && notOpaque == 0) {
+            return FINE_OPAQUE;
+        }
+        // Underground solid tile whose upper seam is indented by a river/depression:
+        // - If the bottom face is confirmed 100% solid (downTotal > 0 && downNonSolid == 0), solid rock continues
+        //   upward across the entire base of this empty tile, so it is solid whenever the top face also has solid
+        //   ground either at >= 50% coverage or mixed solely with river/lake water (zero air/notOpaque).
+        // - If the bottom face is absent (ty == -1 or unresolved), require a stricter >= 75% solid top face.
+        // An air tile above terrain has downNonSolid > 0, and an air tile below a floating island/ceiling has upSolid == 0.
+        if (upSolid > 0 && downNonSolid == 0) {
+            if (downTotal > 0) {
+                if ((upSolid << 1) >= upTotal || (upVotes[2] == 0 && upVotes[3] == 0)) {
+                    return FINE_OPAQUE;
+                }
+            } else if ((upSolid << 2) >= upTotal * 3) {
+                return FINE_OPAQUE;
+            }
+        }
+        if (water > 0 && solid == 0 && air == 0) {
+            return FINE_WATER;
+        }
+        if (solid == 0 && water == 0 && air == 0 && notOpaque > 0) {
+            return FINE_NOT_OPAQUE;
+        }
+        return FINE_AIR;
+    }
+
     private static byte classifyFaceVotes(int[] votes) {
         int solid = votes[0];
         int water = votes[1];
@@ -1092,6 +1150,7 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
 
         byte[] resolvedTypes = ctx.emptyTileResolvedType;
         int[] votes = ctx.emptyTileVotes;
+        int[] votesUp = ctx.emptyTileVotesUp;
 
         // Phase A: resolve empty tiles from vertical neighbors first (up to 2 synchronous passes), so 100% solid
         // underground strata and 100% water column sections inherit from their own column before horizontal mismatch checks.
@@ -1105,13 +1164,14 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
                             continue;
                         }
                         Arrays.fill(votes, 0);
+                        Arrays.fill(votesUp, 0);
                         if (ty > -1 && (resolvedMask & (1 << (tIdx - 3))) != 0) {
                             tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty - 1, tz, votes);
                         }
                         if (ty < 1 && (resolvedMask & (1 << (tIdx + 3))) != 0) {
-                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty + 1, tz, votes);
+                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty + 1, tz, votesUp);
                         }
-                        byte cls = classifyFaceVotes(votes);
+                        byte cls = classifyVerticalFaceVotes(votes, votesUp);
                         if (cls != FINE_UNKNOWN) {
                             resolvedTypes[tIdx] = cls;
                             newlyMask |= (1 << tIdx);
