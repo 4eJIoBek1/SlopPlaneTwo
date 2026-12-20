@@ -57,9 +57,11 @@ vec4 computeBlockColor(vec3 normal) {
 
 #ifndef FP2_CUTOUT
     //At L6+ (voxel size >= 64 > seaLevel), water and seabed cross zero on the same y=[0,1] edge so no opaque seabed
-    //quad exists underneath translucent water; composite over a dark underwater seabed color and make opaque so the
-    //bright sky behind it doesn't bleed through and shift L6+ oceans to light-blue.
-    if (fs_in_level >= 6 && frag_color.a < 0.99) {
+    //quad exists underneath translucent water. At L5, the outer rim of translucent water overhangs its deeper seabed
+    //over L6 (which has no seabed) while L5's stencil blocks L6 water underneath, letting the sky bleed through as a
+    //strip along the L5<->L6 border. Since L5 seabeds already have skyLight=0, compositing L5+ water over a dark
+    //underwater seabed color and making it opaque hides both gaps seamlessly.
+    if (fs_in_level >= 5 && frag_color.a < 0.99) {
         vec3 seabedColor = texture(LIGHTMAP_SAMPLER_NAME, vec2(0.03125, 0.03125)).rgb * 0.35;
         frag_color.rgb = frag_color.rgb * frag_color.a + seabedColor * (1.0 - frag_color.a);
         frag_color.a = 1.0;
