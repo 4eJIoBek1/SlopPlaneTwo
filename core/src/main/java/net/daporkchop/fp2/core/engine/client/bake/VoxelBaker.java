@@ -220,6 +220,12 @@ public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
         final TileData data = new TileData();
         final TileData probe = new TileData();
         final int[] matchedNyOut = new int[1];
+        // Per-border-strip occupancy bitmask for emitted coarse seam stitches:
+        //   index = (transparentBit << 6) | (border << 5) | (stripCoord << 1) | dirBit
+        //   bit   = wallY + COARSE_SEAM_SEARCH_RADIUS  (wallY in [-4, 18] -> bits 0..22)
+        // Prevents multiple horizontal surfaces in the same render layer and border column from emitting
+        // overlapping stitch quads, without allowing a translucent (water) stitch to suppress a solid terrain stitch.
+        final int[] stitchedMask = level >= 1 ? new int[128] : null;
 
         for (int j = 0; j < src.count(); j++) {
             int voxelPos = src.get(j, data);
@@ -326,38 +332,43 @@ public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
 
                 this.emitOrientedQuad(buf, edges, edge, oppositeCorner, c0, c1, provoking);
 
-                boolean upwardHoriz = (data.edges & (EDGE_DIR_POSITIVE << 2)) != 0;
+                boolean hasUpwardHoriz = (data.edges & (EDGE_DIR_POSITIVE << 2)) != 0;
+                boolean hasDownwardHoriz = (data.edges & (EDGE_DIR_NEGATIVE << 2)) != 0;
+                int layerBit = faceRenderType == RenderConstants.LAYER_TRANSPARENT ? 64 : 0;
                 if (dx == T_VOXELS - 1 && (stitchC1 != c1 || stitchOpp != oppositeCorner)) {
-                    int oppSpanNy = stitchOpp != oppositeCorner ? nyOpp : dy;
-                    if (stitchC1 != c1 && stitchOpp != oppositeCorner && (nyC1 - dy) * (nyOpp - dy) < 0) {
-                        // Opposite vertical directions: split into two non-overlapping triangles instead of a bowtie.
-                        this.emitOrientedQuad(buf, edges, edge, oppositeCorner, c1, oppositeCorner, stitchC1);
-                        if (!this.neighborHasVerticalWall(srcs, probe, 1, 0, 0, dz, dy, oppSpanNy, 0, upwardHoriz)) {
-                            this.emitOrientedQuad(buf, edges, edge, c1, c1, oppositeCorner, stitchOpp);
-                        }
-                    } else if (!this.neighborHasVerticalWall(srcs, probe, 1, 0, 0, dz, dy, oppSpanNy, 0, upwardHoriz)) {
-                        // Rotate quad indices (preserving exact winding/normal) so a freshly appended stitch vertex
-                        // (guaranteed to carry valid faceState, light, and biome tint) is always the provoking vertex.
-                        if (stitchC1 != c1) {
-                            this.emitOrientedQuad(buf, edges, edge, oppositeCorner, c1, stitchOpp, stitchC1);
-                        } else {
-                            this.emitOrientedQuad(buf, edges, edge, c1, stitchC1, oppositeCorner, stitchOpp);
-                        }
+                    if (hasUpwardHoriz) {
+                        this.emitBorderSeamStitch(
+                                srcs, probe, data, buf, verts, stitchedMask,
+                                layerBit, 0, 1, 0, 0, dz, 0, dz,
+                                T_VOXELS, dz, T_VOXELS, dz + 1,
+                                dy, EDGE_DIR_NEGATIVE << 2, edge, faceState, baseX, baseY, baseZ, level, true,
+                                c1, stitchC1, nyC1, oppositeCorner, stitchOpp, nyOpp);
+                    }
+                    if (hasDownwardHoriz) {
+                        this.emitBorderSeamStitch(
+                                srcs, probe, data, buf, verts, stitchedMask,
+                                layerBit, 0, 1, 0, 0, dz, 0, dz,
+                                T_VOXELS, dz, T_VOXELS, dz + 1,
+                                dy, EDGE_DIR_POSITIVE << 2, edge, faceState, baseX, baseY, baseZ, level, false,
+                                c1, stitchC1, nyC1, oppositeCorner, stitchOpp, nyOpp);
                     }
                 }
                 if (dz == T_VOXELS - 1 && (stitchC0 != c0 || stitchOpp != oppositeCorner)) {
-                    int oppSpanNy = stitchOpp != oppositeCorner ? nyOpp : dy;
-                    if (stitchC0 != c0 && stitchOpp != oppositeCorner && (nyC0 - dy) * (nyOpp - dy) < 0) {
-                        this.emitOrientedQuad(buf, edges, edge, oppositeCorner, oppositeCorner, c0, stitchC0);
-                        if (!this.neighborHasVerticalWall(srcs, probe, 0, 1, dx, 0, dy, oppSpanNy, 2, upwardHoriz)) {
-                            this.emitOrientedQuad(buf, edges, edge, c0, oppositeCorner, c0, stitchOpp);
-                        }
-                    } else if (!this.neighborHasVerticalWall(srcs, probe, 0, 1, dx, 0, dy, oppSpanNy, 2, upwardHoriz)) {
-                        if (stitchC0 != c0) {
-                            this.emitOrientedQuad(buf, edges, edge, oppositeCorner, stitchOpp, c0, stitchC0);
-                        } else {
-                            this.emitOrientedQuad(buf, edges, edge, c0, oppositeCorner, stitchC0, stitchOpp);
-                        }
+                    if (hasUpwardHoriz) {
+                        this.emitBorderSeamStitch(
+                                srcs, probe, data, buf, verts, stitchedMask,
+                                layerBit, 1, 0, 1, dx, 0, 2, dx,
+                                dx, T_VOXELS, dx + 1, T_VOXELS,
+                                dy, EDGE_DIR_NEGATIVE << 2, edge, faceState, baseX, baseY, baseZ, level, true,
+                                c0, stitchC0, nyC0, oppositeCorner, stitchOpp, nyOpp);
+                    }
+                    if (hasDownwardHoriz) {
+                        this.emitBorderSeamStitch(
+                                srcs, probe, data, buf, verts, stitchedMask,
+                                layerBit, 1, 0, 1, dx, 0, 2, dx,
+                                dx, T_VOXELS, dx + 1, T_VOXELS,
+                                dy, EDGE_DIR_POSITIVE << 2, edge, faceState, baseX, baseY, baseZ, level, false,
+                                c0, stitchC0, nyC0, oppositeCorner, stitchOpp, nyOpp);
                     }
                 }
             }
@@ -413,38 +424,230 @@ public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
         return false;
     }
 
-    private boolean neighborHasVerticalWall(Tile[] srcs, TileData probe, int bx, int bz, int lx, int lz, int dy, int nyOpp, int wallEdge, boolean upwardHoriz) {
-        // Both wallEdge==0 at (0, wallY, dz) and wallEdge==2 at (dx, wallY, 0) test the dual-contouring edge
-        // at the oppositeCorner side (z = dz+1 / x = dx+1), so the neighbor owns vertical wall quads across
-        // [min(dy, nyOpp), max(dy, nyOpp)). Checking up to max(nyA, nyB) would falsely return false on sloped
-        // cliffs where |nyA - dy| > |nyOpp - dy| and emit a coplanar overlapping stitch quad (z-fighting).
-        int yMin = Math.min(dy, nyOpp);
-        int yMax = Math.max(dy, nyOpp);
-        if (yMin >= yMax) {
-            return false;
+    private void emitBorderSeamStitch(
+            Tile[] srcs, TileData probe, TileData data,
+            IndexWriter buf, AttributeWriter<VoxelLocalAttributes> verts, int[] stitchedMask,
+            int layerBit, int border, int bx, int bz, int lx, int lz, int wallEdge, int stripCoord,
+            int gxA, int gzA, int gxOpp, int gzOpp,
+            int dy, int edges, int edge, int faceState,
+            int baseX, int baseY, int baseZ, int level, boolean upwardHoriz,
+            int cornerA, int stitchA, int nyA, int cornerOpp, int stitchOpp, int nyOpp) {
+        boolean aStitched = stitchA != cornerA;
+        boolean oppStitched = stitchOpp != cornerOpp;
+        int effA = aStitched ? nyA : dy;
+        int effOpp = oppStitched ? nyOpp : dy;
+
+        if (aStitched && oppStitched && (effA - dy) * (effOpp - dy) < 0) {
+            // Opposite vertical directions: split into two non-overlapping triangles instead of a bowtie,
+            // checking and clamping each side independently against neighbor vertical walls and prior stitches.
+            int limA = this.findUncoveredEndY(srcs, probe, bx, bz, lx, lz, gxA, gzA, gxOpp, gzOpp, dy, effA, wallEdge, upwardHoriz, stitchedMask, layerBit, border, stripCoord);
+            if (limA != dy) {
+                int targetA = limA == effA ? stitchA : this.appendBorderVertexAtY(srcs, probe, data, gxA, limA, gzA, faceState, baseX, baseY, baseZ, level, verts);
+                if (targetA >= 0) {
+                    if (border == 0) {
+                        this.emitOrientedQuad(buf, edges, edge, cornerOpp, cornerA, cornerOpp, targetA);
+                    } else {
+                        this.emitOrientedQuad(buf, edges, edge, cornerOpp, cornerOpp, cornerA, targetA);
+                    }
+                    markStitchedSpan(stitchedMask, layerBit, border, stripCoord, dy, limA, upwardHoriz);
+                }
+            }
+            int limOpp = this.findUncoveredEndY(srcs, probe, bx, bz, lx, lz, gxA, gzA, gxOpp, gzOpp, dy, effOpp, wallEdge, upwardHoriz, stitchedMask, layerBit, border, stripCoord);
+            if (limOpp != dy) {
+                int targetOpp = limOpp == effOpp ? stitchOpp : this.appendBorderVertexAtY(srcs, probe, data, gxOpp, limOpp, gzOpp, faceState, baseX, baseY, baseZ, level, verts);
+                if (targetOpp >= 0) {
+                    if (border == 0) {
+                        this.emitOrientedQuad(buf, edges, edge, cornerA, cornerA, cornerOpp, targetOpp);
+                    } else {
+                        this.emitOrientedQuad(buf, edges, edge, cornerA, cornerOpp, cornerA, targetOpp);
+                    }
+                    markStitchedSpan(stitchedMask, layerBit, border, stripCoord, dy, limOpp, upwardHoriz);
+                }
+            }
+            return;
         }
+
+        boolean goingUp = effA > dy || effOpp > dy;
+        int targetNy = goingUp ? Math.max(effA, effOpp) : Math.min(effA, effOpp);
+        int limitY = this.findUncoveredEndY(srcs, probe, bx, bz, lx, lz, gxA, gzA, gxOpp, gzOpp, dy, targetNy, wallEdge, upwardHoriz, stitchedMask, layerBit, border, stripCoord);
+        if (limitY == dy) {
+            return;
+        }
+
+        int targetA = stitchA;
+        int targetOpp = stitchOpp;
+        if (limitY != targetNy) {
+            // A neighbor vertical wall (or prior stitch) starts partway through the span:
+            // clamp any corner extending past limitY to the neighbor's exact border vertex at limitY
+            // so the gap before the wall stays watertight without overlapping the wall itself.
+            if (aStitched && (goingUp ? effA > limitY : effA < limitY)) {
+                targetA = this.appendBorderVertexAtY(srcs, probe, data, gxA, limitY, gzA, faceState, baseX, baseY, baseZ, level, verts);
+                if (targetA < 0) {
+                    return;
+                }
+            }
+            if (oppStitched && (goingUp ? effOpp > limitY : effOpp < limitY)) {
+                targetOpp = this.appendBorderVertexAtY(srcs, probe, data, gxOpp, limitY, gzOpp, faceState, baseX, baseY, baseZ, level, verts);
+                if (targetOpp < 0) {
+                    return;
+                }
+            }
+        }
+
+        // Rotate quad indices (preserving exact winding/normal) so a freshly appended stitch vertex
+        // (guaranteed to carry valid faceState, light, and biome tint) is always the provoking vertex.
+        if (aStitched) {
+            if (border == 0) {
+                this.emitOrientedQuad(buf, edges, edge, cornerOpp, cornerA, targetOpp, targetA);
+            } else {
+                this.emitOrientedQuad(buf, edges, edge, cornerOpp, targetOpp, cornerA, targetA);
+            }
+        } else {
+            if (border == 0) {
+                this.emitOrientedQuad(buf, edges, edge, cornerA, targetA, cornerOpp, targetOpp);
+            } else {
+                this.emitOrientedQuad(buf, edges, edge, cornerA, cornerOpp, targetA, targetOpp);
+            }
+        }
+        markStitchedSpan(stitchedMask, layerBit, border, stripCoord, dy, limitY, upwardHoriz);
+    }
+
+    /**
+     * Walks away from {@code dy} toward {@code targetNy} one vertical cell at a time and returns the first
+     * {@code y} at which the border cell is already covered by a matching-direction neighbor vertical wall
+     * or by a previously emitted stitch quad in this tile.
+     * Returns {@code dy} if the cell immediately adjacent to {@code dy} is already covered (no stitch needed),
+     * or {@code targetNy} if the entire span is uncovered.
+     */
+    private int findUncoveredEndY(
+            Tile[] srcs, TileData probe,
+            int bx, int bz, int lx, int lz,
+            int gxA, int gzA, int gxOpp, int gzOpp,
+            int dy, int targetNy, int wallEdge, boolean upwardHoriz,
+            int[] stitchedMask, int layerBit, int border, int stripCoord) {
+        if (targetNy == dy) {
+            return dy;
+        }
+        boolean goingUp = targetNy > dy;
         // For an upward-facing horizontal surface:
         //   - when the neighbor's surface is higher than dy, the visible wall faces -X/-Z (EDGE_DIR_NEGATIVE);
         //   - when the neighbor's surface is lower than dy, the visible wall faces +X/+Z (EDGE_DIR_POSITIVE).
         // For a downward-facing ceiling surface, the visible wall direction is reversed.
         // A neighbor wall facing the opposite way would be back-face culled from the open side and leave a hole.
-        int requiredDir = ((yMax > dy) == upwardHoriz) ? EDGE_DIR_NEGATIVE : EDGE_DIR_POSITIVE;
+        int requiredDir = (goingUp == upwardHoriz) ? EDGE_DIR_NEGATIVE : EDGE_DIR_POSITIVE;
         int requiredMask = requiredDir << (wallEdge << 1);
+        int maskIdx = layerBit | (border << 5) | (stripCoord << 1) | (requiredDir == EDGE_DIR_NEGATIVE ? 1 : 0);
 
         Tile tileSame = srcs[(bx << 2) | bz];
         Tile tileUp = srcs[(bx << 2) | 2 | bz];
         Tile tileDown = srcs.length >= 12 ? srcs[8 | (bx << 1) | bz] : null;
-        for (int wallY = yMin; wallY < yMax; wallY++) {
-            Tile tile = wallY < 0 ? tileDown : (wallY < T_VOXELS ? tileSame : tileUp);
-            int ly = wallY < 0 ? wallY + T_VOXELS : (wallY < T_VOXELS ? wallY : wallY - T_VOXELS);
-            if (tile == null || ly < 0 || ly >= T_VOXELS || !tile.get(lx, ly, lz, probe)) {
-                return false;
+
+        if (goingUp) {
+            for (int wallY = dy; wallY < targetNy; wallY++) {
+                if (isBorderCellCovered(srcs, tileSame, tileUp, tileDown, probe, lx, lz, gxA, gzA, gxOpp, gzOpp, stripCoord, wallY, requiredMask, stitchedMask, maskIdx)) {
+                    return wallY;
+                }
             }
-            if ((probe.edges & requiredMask) == 0) {
-                return false;
+            return targetNy;
+        } else {
+            for (int wallY = dy - 1; wallY >= targetNy; wallY--) {
+                if (isBorderCellCovered(srcs, tileSame, tileUp, tileDown, probe, lx, lz, gxA, gzA, gxOpp, gzOpp, stripCoord, wallY, requiredMask, stitchedMask, maskIdx)) {
+                    return wallY + 1;
+                }
+            }
+            return targetNy;
+        }
+    }
+
+    private static boolean hasBorderVoxel(Tile[] srcs, TileData probe, int gx, int y, int gz) {
+        int bx = gx >> T_SHIFT;
+        int bz = gz >> T_SHIFT;
+        Tile tileSame = srcs[(bx << 2) | bz];
+        Tile tileUp = srcs[(bx << 2) | 2 | bz];
+        Tile tileDown = srcs.length >= 12 ? srcs[8 | (bx << 1) | bz] : null;
+        Tile tile = y < 0 ? tileDown : (y < T_VOXELS ? tileSame : tileUp);
+        int ly = y < 0 ? y + T_VOXELS : (y < T_VOXELS ? y : y - T_VOXELS);
+        return tile != null && ly >= 0 && ly < T_VOXELS && tile.get(gx & T_MASK, ly, gz & T_MASK, probe);
+    }
+
+    private static boolean isBorderCellCovered(
+            Tile[] srcs, Tile tileSame, Tile tileUp, Tile tileDown, TileData probe,
+            int lx, int lz, int gxA, int gzA, int gxOpp, int gzOpp, int stripCoord, int wallY, int requiredMask,
+            int[] stitchedMask, int maskIdx) {
+        int bitIdx = wallY + COARSE_SEAM_SEARCH_RADIUS;
+        if (bitIdx >= 0 && bitIdx < 32 && (stitchedMask[maskIdx] & (1 << bitIdx)) != 0) {
+            return true;
+        }
+        Tile tile = wallY < 0 ? tileDown : (wallY < T_VOXELS ? tileSame : tileUp);
+        int ly = wallY < 0 ? wallY + T_VOXELS : (wallY < T_VOXELS ? wallY : wallY - T_VOXELS);
+        if (tile == null || ly < 0 || ly >= T_VOXELS
+                || !tile.get(lx, ly, lz, probe)
+                || (probe.edges & requiredMask) == 0) {
+            return false;
+        }
+        // Only treat the neighbor vertical wall as covering this border cell if the neighbor can actually emit it:
+        // (gxA, wallY+1, gzA) is never on the neighbor's far border so it must exist; for stripCoord < 15, the
+        // opposite corners (gxOpp, wallY..wallY+1, gzOpp) also cannot be bridged by findOrAppendCoarseSeamVertex.
+        if (!hasBorderVoxel(srcs, probe, gxA, wallY + 1, gzA)) {
+            return false;
+        }
+        return stripCoord == T_VOXELS - 1
+                || (hasBorderVoxel(srcs, probe, gxOpp, wallY, gzOpp)
+                && hasBorderVoxel(srcs, probe, gxOpp, wallY + 1, gzOpp));
+    }
+
+    private static void markStitchedSpan(int[] stitchedMask, int layerBit, int border, int stripCoord, int dy, int endY, boolean upwardHoriz) {
+        boolean goingUp = endY > dy;
+        int requiredDir = (goingUp == upwardHoriz) ? EDGE_DIR_NEGATIVE : EDGE_DIR_POSITIVE;
+        int maskIdx = layerBit | (border << 5) | (stripCoord << 1) | (requiredDir == EDGE_DIR_NEGATIVE ? 1 : 0);
+        int yMin = Math.min(dy, endY);
+        int yMax = Math.max(dy, endY);
+        for (int wallY = yMin; wallY < yMax; wallY++) {
+            int bitIdx = wallY + COARSE_SEAM_SEARCH_RADIUS;
+            if (bitIdx >= 0 && bitIdx < 32) {
+                stitchedMask[maskIdx] |= 1 << bitIdx;
             }
         }
-        return true;
+    }
+
+    private int appendBorderVertexAtY(
+            Tile[] srcs, TileData probe, TileData data,
+            int gx, int targetY, int gz,
+            int faceState, int baseX, int baseY, int baseZ, int level,
+            AttributeWriter<VoxelLocalAttributes> verts) {
+        int bx = gx >> T_SHIFT;
+        int bz = gz >> T_SHIFT;
+        Tile tileSame = srcs[(bx << 2) | bz];
+        Tile tileUp = srcs[(bx << 2) | 2 | bz];
+        Tile tileDown = srcs.length >= 12 ? srcs[8 | (bx << 1) | bz] : null;
+        Tile tile = targetY < 0 ? tileDown : (targetY < T_VOXELS ? tileSame : tileUp);
+        int ly = targetY < 0 ? targetY + T_VOXELS : (targetY < T_VOXELS ? targetY : targetY - T_VOXELS);
+        if (tile == null || ly < 0 || ly >= T_VOXELS || !tile.get(gx & T_MASK, ly, gz & T_MASK, probe)) {
+            return -1;
+        }
+        return this.appendStitchVertex(data, gx, targetY, gz, probe.x, probe.y, probe.z, faceState, baseX, baseY, baseZ, level, verts);
+    }
+
+    private int appendStitchVertex(
+            TileData data, int gx, int matchedNy, int gz,
+            int matchedX, int matchedY, int matchedZ,
+            int faceState, int baseX, int baseY, int baseZ, int level,
+            AttributeWriter<VoxelLocalAttributes> verts) {
+        final int fractMask = this.forceBlockyMesh ? 0 : -1;
+        int px = (gx << POS_FRACT_SHIFT) + (matchedX & fractMask);
+        int py = Math.min(255, Math.max(0, (matchedNy << POS_FRACT_SHIFT) + (matchedY & fractMask)));
+        int pz = (gz << POS_FRACT_SHIFT) + (matchedZ & fractMask);
+
+        int blockLight = BlockLevelConstants.unpackBlockLight(data.light);
+        int skyLight = BlockLevelConstants.unpackSkyLight(data.light);
+
+        verts.append()
+                .light((blockLight << 4) | 8, (skyLight << 4) | 8)
+                .pos(px, py, pz)
+                .state(this.textureUVs.state2index(faceState))
+                .color(this.levelRenderer.tintFactorForStateInBiomeAtPos(faceState, data.biome, baseX + (gx << level), baseY + (matchedNy << level), baseZ + (gz << level)))
+                .close();
+        return verts.size() - 1;
     }
 
     /**
@@ -584,21 +787,7 @@ public class VoxelBaker implements IRenderBaker<VoxelLocalAttributes> {
             matchedNyOut[0] = matchedNy;
         }
 
-        final int fractMask = this.forceBlockyMesh ? 0 : -1;
-        int px = (gx << POS_FRACT_SHIFT) + (matchedX & fractMask);
-        int py = Math.min(255, Math.max(0, (matchedNy << POS_FRACT_SHIFT) + (matchedY & fractMask)));
-        int pz = (gz << POS_FRACT_SHIFT) + (matchedZ & fractMask);
-
-        int blockLight = BlockLevelConstants.unpackBlockLight(data.light);
-        int skyLight = BlockLevelConstants.unpackSkyLight(data.light);
-
-        verts.append()
-                .light((blockLight << 4) | 8, (skyLight << 4) | 8)
-                .pos(px, py, pz)
-                .state(this.textureUVs.state2index(faceState))
-                .color(this.levelRenderer.tintFactorForStateInBiomeAtPos(faceState, data.biome, baseX + (gx << level), baseY + (matchedNy << level), baseZ + (gz << level)))
-                .close();
-        return verts.size() - 1;
+        return this.appendStitchVertex(data, gx, matchedNy, gz, matchedX, matchedY, matchedZ, faceState, baseX, baseY, baseZ, level, verts);
     }
 
     private void appendQuad(IndexWriter indices, int oppositeCorner, int c0, int c1, int provoking) {
