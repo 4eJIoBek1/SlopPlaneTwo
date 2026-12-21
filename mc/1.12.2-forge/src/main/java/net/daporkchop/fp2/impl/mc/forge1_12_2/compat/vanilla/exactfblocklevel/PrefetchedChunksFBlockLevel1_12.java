@@ -37,8 +37,10 @@ import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.DimensionType;
 import net.minecraft.world.EnumSkyBlock;
 import net.minecraft.world.IBlockAccess;
+import net.minecraft.world.WorldProvider;
 import net.minecraft.world.WorldType;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.chunk.Chunk;
@@ -114,12 +116,17 @@ public class PrefetchedChunksFBlockLevel1_12 extends AbstractPrefetchedChunksExa
         int sectionY = y >> 4;
         ExtendedBlockStorage[] sections = chunk.getBlockStorageArray();
         ExtendedBlockStorage section = (sectionY >= 0 && sectionY < sections.length) ? sections[sectionY] : null;
-        boolean hasSkyLight = chunk.getWorld().provider.hasSkyLight();
+        WorldProvider provider = chunk.getWorld().provider;
+        boolean hasSkyLight = provider.hasSkyLight();
 
         int skyLight;
         int blockLight;
         if (section == null) { //Chunk.NULL_BLOCK_STORAGE
-            skyLight = hasSkyLight && y >= chunk.getHeightValue(lx, lz) ? EnumSkyBlock.SKY.defaultLightValue : 0;
+            //Vanilla Chunk#getLightFor omits hasSkyLight() for NULL_BLOCK_STORAGE, so empty sections above
+            //  the Nether bedrock roof (y >= 128) receive skyLight = 15. Mirror that quirk only for the Nether
+            //  so FP2 matches vanilla roof brightness without lighting up open modded !hasSkyLight dimensions.
+            boolean allowEmptySectionSky = hasSkyLight || provider.isNether() || provider.getDimensionType() == DimensionType.NETHER;
+            skyLight = allowEmptySectionSky && y >= chunk.getHeightValue(lx, lz) ? EnumSkyBlock.SKY.defaultLightValue : 0;
             blockLight = 0;
         } else {
             skyLight = hasSkyLight && section.getSkyLight() != null ? section.getSkyLight(lx, y & 15, lz) : 0;

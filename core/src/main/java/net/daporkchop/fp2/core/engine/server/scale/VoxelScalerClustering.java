@@ -792,7 +792,10 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
             }
         }
 
-        // Wave 1B: propagate FINE_WATER within each tile's box (+-X, +-Z, -Y overwrite TRANS_SOLID; +Y does not)
+        // Wave 1B: propagate FINE_WATER within each tile's box laterally (+-X, +-Z) and downward (-Y).
+        // Do NOT flood +Y into FINE_UNKNOWN/FINE_NOT_OPAQUE: water obeys gravity and legitimate water bodies
+        // are seeded at their top WATER<->AIR surface (or receive water downward from ty+1 in Stage 2B), whereas
+        // upward +Y flooding lets stray underground/cross-tile water seeds climb through FINE_NOT_OPAQUE into open sky.
         int wCount = ctx.waterSeedCount;
         if (wCount > 0) {
             head = 0;
@@ -822,14 +825,6 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
                     int v = u - FINE_STRIDE_X;
                     byte vt = fineType[v];
                     if (vt == FINE_UNKNOWN || vt == FINE_NOT_OPAQUE || vt == FINE_TRANS_SOLID) {
-                        fineType[v] = FINE_WATER;
-                        queue[tail++] = v;
-                    }
-                }
-                if ((b & BLOCK_POS_Y) == 0) {
-                    int v = u + FINE_STRIDE_Y;
-                    byte vt = fineType[v];
-                    if (vt == FINE_UNKNOWN || vt == FINE_NOT_OPAQUE) {
                         fineType[v] = FINE_WATER;
                         queue[tail++] = v;
                     }
@@ -1093,7 +1088,11 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
             }
         }
         if (water > 0 && solid == 0 && air == 0) {
-            return FINE_WATER;
+            // Only resolve an empty tile as FINE_WATER vertically when water is confirmed from above
+            // (deep ocean/lake column below a water surface). If water appears only on the bottom face
+            // with no water above, defer to Phase B so horizontal air/sky neighbors can prevent an
+            // upward water tower into empty sky tiles.
+            return upVotes[1] > 0 ? FINE_WATER : FINE_UNKNOWN;
         }
         if (solid == 0 && water == 0 && air == 0 && notOpaque > 0) {
             return FINE_NOT_OPAQUE;
@@ -1215,7 +1214,13 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
                             tallyFaceVotes(ctx, stateData, tx, ty, tz, tx + 1, ty, tz, votes);
                         }
                         if (ty > -1 && (resolvedMask & (1 << (tIdx - 3))) != 0) {
-                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty - 1, tz, votes);
+                            // Never let FINE_WATER on the bottom face (ty - 1) promote an empty tile above it to
+                            // FINE_WATER; treat bottom-face water as non-opaque so horizontal/upper neighbors decide.
+                            Arrays.fill(votesUp, 0);
+                            tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty - 1, tz, votesUp);
+                            votes[0] += votesUp[0];
+                            votes[2] += votesUp[2];
+                            votes[3] += votesUp[1] + votesUp[3];
                         }
                         if (ty < 1 && (resolvedMask & (1 << (tIdx + 3))) != 0) {
                             tallyFaceVotes(ctx, stateData, tx, ty, tz, tx, ty + 1, tz, votes);
@@ -1358,7 +1363,8 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
             }
             floodUnblockedIntoNotOpaque(fineType, blocked, queue, tail, FINE_AIR);
 
-            // Stage 2B: spread FINE_WATER across unblocked tile seams into submerged FINE_NOT_OPAQUE / lateral+down FINE_TRANS_SOLID
+            // Stage 2B: spread FINE_WATER across unblocked tile seams laterally (+-X, +-Z) and downward (-Y)
+            // into submerged FINE_NOT_OPAQUE / FINE_TRANS_SOLID (never upward +Y into open sky).
             int head = 0;
             tail = 0;
             for (int i = 0; i < TOTAL_FINE_CORNERS; i++) {
@@ -1382,13 +1388,6 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
                     int v = u - FINE_STRIDE_X;
                     byte vt = fineType[v];
                     if (vt == FINE_NOT_OPAQUE || vt == FINE_TRANS_SOLID) {
-                        fineType[v] = FINE_WATER;
-                        queue[tail++] = v;
-                    }
-                }
-                if ((b & BLOCK_POS_Y) == 0) {
-                    int v = u + FINE_STRIDE_Y;
-                    if (fineType[v] == FINE_NOT_OPAQUE) {
                         fineType[v] = FINE_WATER;
                         queue[tail++] = v;
                     }

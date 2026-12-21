@@ -155,7 +155,10 @@ public class NetherRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGe
                 blockLight = 15;
             }
         }
-        data.light = BlockLevelConstants.packLight(0, blockLight);
+        //Match vanilla Chunk#getLightFor's NULL_BLOCK_STORAGE quirk above the Nether bedrock roof (y >= 128):
+        //  upward-facing roof surfaces (ny < 0, since density gradient points into solid ground) get skyLight = 15.
+        int skyLight = (blockY + (1 << level) >= 128 && ny < 0.0d) ? 15 : 0;
+        data.light = BlockLevelConstants.packLight(skyLight, blockLight);
         data.biome = ctx.hellBiomeId;
     }
 }
