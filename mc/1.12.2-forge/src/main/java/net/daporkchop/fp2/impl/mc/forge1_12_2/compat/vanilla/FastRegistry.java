@@ -61,6 +61,7 @@ public class FastRegistry {
     public synchronized void reload() {
         // biomes -> ids
         Reference2IntMap<Biome> biomesToIds = new Reference2IntOpenHashMap<>();
+        biomesToIds.defaultReturnValue(-1);
         Biome.REGISTRY.forEach(biome -> biomesToIds.put(biome, Biome.getIdForBiome(biome)));
         BIOMES_TO_IDS = biomesToIds;
 
@@ -71,6 +72,7 @@ public class FastRegistry {
 
         // block states -> ids
         Reference2IntMap<IBlockState> blockstatesToIds = new Reference2IntOpenHashMap<>();
+        blockstatesToIds.defaultReturnValue(-1);
         Block.REGISTRY.forEach(block -> block.getBlockState().getValidStates().forEach(state -> blockstatesToIds.put(state, Block.getStateId(state))));
         BLOCK_STATES_TO_IDS = blockstatesToIds;
 

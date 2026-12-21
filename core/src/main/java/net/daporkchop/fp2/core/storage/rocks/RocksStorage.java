@@ -70,6 +70,7 @@ import org.rocksdb.TransactionOptions;
 import org.rocksdb.WriteOptions;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -160,10 +161,11 @@ public abstract class RocksStorage<DB extends RocksDB> implements FStorage {
                 if (aWord != bWord) { //there is a mismatch within this 4-byte block
                     //figure out which byte in the block was mismatched, increment i by that amount and fall through to the byte loop
                     i += PlatformInfo.IS_LITTLE_ENDIAN
-                            ? Long.numberOfTrailingZeros(aWord ^ bWord) / Byte.SIZE
-                            : Long.numberOfLeadingZeros(aWord ^ bWord) / Byte.SIZE;
+                            ? Integer.numberOfTrailingZeros(aWord ^ bWord) / Byte.SIZE
+                            : Integer.numberOfLeadingZeros(aWord ^ bWord) / Byte.SIZE;
                     break UNSAFE;
                 }
+                i += Integer.BYTES;
             }
         }
 
@@ -268,77 +270,97 @@ public abstract class RocksStorage<DB extends RocksDB> implements FStorage {
         List<String> cfNames = new ArrayList<>();
         List<ColumnFamilyDescriptor> cfDescriptors = new ArrayList<>();
 
-        //if the database is on-disk, make sure the directory exists
-        if (!memoryStorage) {
-            PFiles.ensureDirectoryExists(root);
-        }
-
-        //if the database is on-disk and already exists, inspect the existing database to determine which column families we should use when opening it
-        if (!memoryStorage && PFiles.checkFileExists(root.resolve("CURRENT"))) { //the database exists!
-            //find the names of all the column families in the db so that we can open it
-            List<byte[]> initialColumnFamilyNames;
-            try {
-                initialColumnFamilyNames = RocksDB.listColumnFamilies(LIST_COLUMN_FAMILIES_OPTIONS, root.toString());
-            } catch (RocksDBException e) {
-                throw new FStorageException("failed to list column families", e);
-            }
-
-            //open database read-only so that we can access the root manifest data and determine what options to use for each column family
-            List<ColumnFamilyDescriptor> initialColumnFamilyDescriptors = initialColumnFamilyNames.stream()
-                    .map(columnFamilyName -> new ColumnFamilyDescriptor(columnFamilyName, this.getCachedColumnFamilyOptionsForHints(FStorageColumnHintsInternal.DEFAULT)))
-                    .collect(Collectors.toList());
-            List<ColumnFamilyHandle> initialColumnFamilyHandles = new ArrayList<>(initialColumnFamilyNames.size());
-            try (RocksDB db = RocksDB.openReadOnly(root.toString(), initialColumnFamilyDescriptors, initialColumnFamilyHandles)) {
-                FStorageAccess access = new RocksAccessReadMasqueradingAsReadWrite(new RocksAccessDB(db, READ_OPTIONS));
-
-                //determine the real options to use for each column family based on the column hints
-                new RocksStorageManifest(new RocksStorageColumn(db.getDefaultColumnFamily()), "", access)
-                        .forEachColumnFamily(access, (columnFamilyName, hints) -> {
-                            cfNames.add(columnFamilyName);
-                            cfDescriptors.add(new ColumnFamilyDescriptor(columnFamilyName.getBytes(StandardCharsets.UTF_8), this.getCachedColumnFamilyOptionsForHints(hints)));
-                        });
-
-                //close all the column family handles again before closing the db
-                initialColumnFamilyHandles.forEach(ColumnFamilyHandle::close);
-            } catch (RocksDBException e) {
-                throw new FStorageException("failed to initially load manifest data", e);
-            }
-
-            //check if any column families are present in the db but not yet in the list. this can happen when a column family is created, but creation fails before it is
-            //  committed to the manifest.
-            //TODO: i'm not sure if these are ever being deleted...
-            Set<String> cfNamesAsSet = new HashSet<>(cfNames);
-            initialColumnFamilyNames.forEach(initialColumnFamilyName -> {
-                String cfName = new String(initialColumnFamilyName, StandardCharsets.UTF_8);
-
-                if (!Arrays.equals(RocksDB.DEFAULT_COLUMN_FAMILY, initialColumnFamilyName) //we don't care about the default column family
-                    && !cfNamesAsSet.contains(cfName)) { //the column family wasn't present in the manifest
-                    fp2().log().alert("storage at '%s' contains unknown or invalid column family '%s' which was not present in manifest!", root, cfName);
-
-                    cfNames.add(cfName);
-                    cfDescriptors.add(new ColumnFamilyDescriptor(initialColumnFamilyName, this.getCachedColumnFamilyOptionsForHints(FStorageColumnHintsInternal.DEFAULT)));
-                }
-            });
-        }
-
-        //default column family must be registered
-        cfNames.add(DEFAULT_COLUMN_FAMILY_NAME);
-        cfDescriptors.add(new ColumnFamilyDescriptor(RocksDB.DEFAULT_COLUMN_FAMILY, this.getCachedColumnFamilyOptionsForHints(FStorageColumnHintsInternal.DEFAULT)));
-
         try {
-            //open db
-            List<ColumnFamilyHandle> cfHandles = new ArrayList<>();
-            this.db = this.openDB(this.dbOptions, root.toString(), cfDescriptors, cfHandles);
-
-            //save all the opened column family handles
-            for (int i = 0; i < cfNames.size(); i++) {
-                this.openColumnFamilyHandles.put(cfNames.get(i), cfHandles.get(i));
+            //if the database is on-disk, make sure the directory exists
+            if (!memoryStorage) {
+                PFiles.ensureDirectoryExists(root);
             }
 
-            //get the default column family handle
-            this.defaultColumn = new RocksStorageColumn(this.db().getDefaultColumnFamily());
-        } catch (RocksDBException e) {
-            throw new FStorageException("failed to open db", e);
+            //if the database is on-disk and already exists, inspect the existing database to determine which column families we should use when opening it
+            if (!memoryStorage && PFiles.checkFileExists(root.resolve("CURRENT"))) { //the database exists!
+                //find the names of all the column families in the db so that we can open it
+                List<byte[]> initialColumnFamilyNames;
+                try {
+                    initialColumnFamilyNames = RocksDB.listColumnFamilies(LIST_COLUMN_FAMILIES_OPTIONS, root.toString());
+                } catch (RocksDBException e) {
+                    throw new FStorageException("failed to list column families", e);
+                }
+
+                //open database read-only so that we can access the root manifest data and determine what options to use for each column family
+                List<ColumnFamilyDescriptor> initialColumnFamilyDescriptors = initialColumnFamilyNames.stream()
+                        .map(columnFamilyName -> new ColumnFamilyDescriptor(columnFamilyName, this.getCachedColumnFamilyOptionsForHints(FStorageColumnHintsInternal.DEFAULT)))
+                        .collect(Collectors.toList());
+                List<ColumnFamilyHandle> initialColumnFamilyHandles = new ArrayList<>(initialColumnFamilyNames.size());
+                try (RocksDB db = RocksDB.openReadOnly(root.toString(), initialColumnFamilyDescriptors, initialColumnFamilyHandles)) {
+                    try {
+                        RocksAccessDB readAccess = new RocksAccessDB(db, READ_OPTIONS);
+                        RocksStorageColumn defaultCol = new RocksStorageColumn(db.getDefaultColumnFamily());
+                        byte[] savedVersionBytes = readAccess.get(defaultCol, new byte[0]);
+                        if (savedVersionBytes != null && savedVersionBytes.length >= Integer.BYTES) {
+                            int savedVersion = ByteBuffer.wrap(savedVersionBytes).order(ByteOrder.LITTLE_ENDIAN).getInt();
+                            if (savedVersion == 0) {
+                                FStorageAccess access = new RocksAccessReadMasqueradingAsReadWrite(readAccess);
+
+                                //determine the real options to use for each column family based on the column hints
+                                new RocksStorageManifest(defaultCol, "", access)
+                                        .forEachColumnFamily(access, (columnFamilyName, hints) -> {
+                                            cfNames.add(columnFamilyName);
+                                            cfDescriptors.add(new ColumnFamilyDescriptor(columnFamilyName.getBytes(StandardCharsets.UTF_8), this.getCachedColumnFamilyOptionsForHints(hints)));
+                                        });
+                            } else {
+                                fp2().log().warn("storage at '%s' has manifest version %d; deferring manifest read/upgrade until read-write open", root, savedVersion);
+                            }
+                        } else {
+                            fp2().log().warn("storage at '%s' is missing manifest version key; deferring manifest initialization until read-write open", root);
+                        }
+                    } finally {
+                        //close all the column family handles again before closing the db
+                        initialColumnFamilyHandles.forEach(ColumnFamilyHandle::close);
+                    }
+                } catch (RocksDBException e) {
+                    throw new FStorageException("failed to initially load manifest data", e);
+                }
+
+                //check if any column families are present in the db but not yet in the list. this can happen when a column family is created, but creation fails before it is
+                //  committed to the manifest.
+                //TODO: i'm not sure if these are ever being deleted...
+                Set<String> cfNamesAsSet = new HashSet<>(cfNames);
+                initialColumnFamilyNames.forEach(initialColumnFamilyName -> {
+                    String cfName = new String(initialColumnFamilyName, StandardCharsets.UTF_8);
+
+                    if (!Arrays.equals(RocksDB.DEFAULT_COLUMN_FAMILY, initialColumnFamilyName) //we don't care about the default column family
+                        && !cfNamesAsSet.contains(cfName)) { //the column family wasn't present in the manifest
+                        fp2().log().alert("storage at '%s' contains unknown or invalid column family '%s' which was not present in manifest!", root, cfName);
+
+                        cfNames.add(cfName);
+                        cfDescriptors.add(new ColumnFamilyDescriptor(initialColumnFamilyName, this.getCachedColumnFamilyOptionsForHints(FStorageColumnHintsInternal.DEFAULT)));
+                    }
+                });
+            }
+
+            //default column family must be registered
+            cfNames.add(DEFAULT_COLUMN_FAMILY_NAME);
+            cfDescriptors.add(new ColumnFamilyDescriptor(RocksDB.DEFAULT_COLUMN_FAMILY, this.getCachedColumnFamilyOptionsForHints(FStorageColumnHintsInternal.DEFAULT)));
+
+            try {
+                //open db
+                List<ColumnFamilyHandle> cfHandles = new ArrayList<>();
+                this.db = this.openDB(this.dbOptions, root.toString(), cfDescriptors, cfHandles);
+
+                //save all the opened column family handles
+                for (int i = 0; i < cfNames.size(); i++) {
+                    this.openColumnFamilyHandles.put(cfNames.get(i), cfHandles.get(i));
+                }
+
+                //get the default column family handle
+                this.defaultColumn = new RocksStorageColumn(this.db().getDefaultColumnFamily());
+            } catch (RocksDBException e) {
+                throw new FStorageException("failed to open db", e);
+            }
+        } catch (Throwable t) {
+            this.releaseOptions();
+            PUnsafe.throwException(t);
+            throw new AssertionError();
         }
 
         try {
@@ -609,18 +631,29 @@ public abstract class RocksStorage<DB extends RocksDB> implements FStorage {
 
             try {
                 //close the root category
-                this.rootCategory.close();
+                if (this.rootCategory != null) {
+                    this.rootCategory.close();
+                }
 
                 //flush all column families
-                this.db().flush(FLUSH_OPTIONS, new ArrayList<>(this.openColumnFamilyHandles.values()));
+                if (this.db != null && !this.openColumnFamilyHandles.isEmpty()) {
+                    this.db.flush(FLUSH_OPTIONS, new ArrayList<>(this.openColumnFamilyHandles.values()));
+                }
 
                 //delete any column families whose deletion is pending
-                this.deleteQueuedColumnFamilies();
-
-                //close all column families, then the db itself
-                this.openColumnFamilyHandles.values().forEach(ColumnFamilyHandle::close);
+                if (this.manifest != null) {
+                    this.deleteQueuedColumnFamilies();
+                }
             } finally {
-                this.db().closeE();
+                //close all column families, then the db itself
+                try {
+                    this.openColumnFamilyHandles.values().forEach(ColumnFamilyHandle::close);
+                    this.openColumnFamilyHandles.clear();
+                } finally {
+                    if (this.db != null) {
+                        this.db.closeE();
+                    }
+                }
             }
         } catch (RocksDBException e) {
             throw new FStorageException("failed to close db", e);

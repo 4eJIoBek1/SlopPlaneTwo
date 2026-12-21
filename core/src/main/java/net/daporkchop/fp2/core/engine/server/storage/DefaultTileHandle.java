@@ -231,7 +231,7 @@ public class DefaultTileHandle implements ITileHandle {
                 access.put(this.storage.columnTimestamp, keyBytes, DefaultTileStorage.toByteArrayLongLE(metadata.timestamp()));
 
                 //clear dirty timestamp if needed
-                if (metadata.timestamp() >= dirtyTimestamp) {
+                if (dirtyTimestamp != ITileMetadata.TIMESTAMP_BLANK && metadata.timestamp() >= dirtyTimestamp) {
                     access.delete(this.storage.columnDirtyTimestamp, keyBytes);
                 }
 
@@ -343,7 +343,7 @@ public class DefaultTileHandle implements ITileHandle {
                 }
 
                 //clear dirty timestamp if needed
-                if (metadata.timestamp() >= dirtyTimestamp) {
+                if (dirtyTimestamp != ITileMetadata.TIMESTAMP_BLANK && metadata.timestamp() >= dirtyTimestamp) {
                     { //db operations: delete old dirtyTimestamp
                         //temporarily allocate fake direct ByteBuffers with no contents and point them to the corresponding regions of the real buffer
                         Recycler<ByteBuffer> byteBufferRecycler = DirectBufferHackery.byteRecycler();
@@ -617,7 +617,7 @@ public class DefaultTileHandle implements ITileHandle {
                     //temporarily allocate fake direct ByteBuffers with no contents and point them to the corresponding regions of the real buffer
                     Recycler<ByteBuffer> byteBufferRecycler = DirectBufferHackery.byteRecycler();
                     ByteBuffer keyBuffer = DirectBufferHackery.reset(byteBufferRecycler.allocate(), buffer + bufferKeyOffset, bufferKeySize);
-                    ByteBuffer dirtyTimestampBuffer = DirectBufferHackery.reset(byteBufferRecycler.allocate(), 0L, 0);
+                    ByteBuffer dirtyTimestampBuffer = DirectBufferHackery.reset(byteBufferRecycler.allocate(), buffer + bufferKeyOffset, 0);
 
                     //actually get dirty timestamp from db
                     size = access.get(this.storage.columnDirtyTimestamp, keyBuffer, dirtyTimestampBuffer);

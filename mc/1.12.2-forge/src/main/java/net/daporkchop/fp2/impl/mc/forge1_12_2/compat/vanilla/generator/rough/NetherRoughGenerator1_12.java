@@ -118,7 +118,7 @@ public class NetherRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGe
     @Override
     protected int getFaceState(int blockX, int blockY, int blockZ, int level, double nx, double ny, double nz, double density0, double density1, int edge, int layer, NetherRoughContext1_12 ctx) {
         int step = 1 << level;
-        if (blockY + step <= 4 || blockY >= 125) {
+        if (blockY + step <= 4 || blockY >= 125 || (edge == 1 && blockY + step >= 125)) {
             return this.bedrockStateId;
         }
 

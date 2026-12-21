@@ -29,6 +29,8 @@ import net.daporkchop.fp2.core.engine.api.server.gen.IFarScaler;
 import net.daporkchop.fp2.core.engine.server.gen.AbstractVoxelGenerator;
 import net.daporkchop.fp2.core.engine.util.TilePosArrayList;
 import net.daporkchop.fp2.core.server.world.level.IFarLevelServer;
+import net.daporkchop.lib.common.reference.ReferenceStrength;
+import net.daporkchop.lib.common.reference.cache.Cached;
 
 import java.util.Arrays;
 import java.util.BitSet;
@@ -179,6 +181,7 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
         final byte[] fineType = new byte[TOTAL_FINE_CORNERS];
         final int[] bfsQueue = new int[TOTAL_FINE_CORNERS];
         final int[] waterSeeds = new int[TOTAL_FINE_CORNERS];
+        final byte[] waterSeeded = new byte[TOTAL_FINE_CORNERS];
         final int[] notOpaqueSeeds = new int[TOTAL_FINE_CORNERS];
         final byte[] emptyTileResolvedType = new byte[27];
         final int[] emptyTileVotes = new int[4];
@@ -228,6 +231,7 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
             Arrays.fill(this.fvEdges, (byte) 0);
             System.arraycopy(FINE_BOUNDARY_MASK, 0, this.fineBlocked, 0, TOTAL_FINE_CORNERS);
             Arrays.fill(this.fineType, FINE_UNKNOWN);
+            Arrays.fill(this.waterSeeded, (byte) 0);
             this.wave1Tail = 0;
             this.waterSeedCount = 0;
             this.notOpaqueCount = 0;
@@ -262,7 +266,7 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
         }
     }
 
-    protected final ThreadLocal<WorkerContext> contextRef = ThreadLocal.withInitial(WorkerContext::new);
+    protected static final Cached<WorkerContext> CONTEXT_REF = Cached.threadLocal(WorkerContext::new, ReferenceStrength.WEAK);
 
     public VoxelScalerClustering(@NonNull IFarLevelServer world, @NonNull IFarTileProvider provider) {
         super(world, provider);
@@ -317,7 +321,7 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
 
     @Override
     public long scale(@NonNull Tile[] srcTiles, @NonNull Tile dst) {
-        WorkerContext ctx = this.contextRef.get();
+        WorkerContext ctx = CONTEXT_REF.get();
         ctx.resetFine();
 
         FExtendedStateRegistryData stateData = this.extendedStateRegistryData();
@@ -359,7 +363,7 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
                                     ctx.defaultWaterState = floorState;
                                     ctx.defaultWaterBL = (data.biome << 8) | (data.light & 0xFF);
                                 }
-                                ctx.waterSeeds[ctx.waterSeedCount++] = floorIdx;
+                                addWaterSeed(ctx, floorIdx);
                             } else {
                                 seedFineCorner(ctx, floorIdx,
                                         stateData.type(floorState) == BLOCK_TYPE_TRANSPARENT ? FINE_TRANS_SOLID : FINE_OPAQUE);
@@ -682,15 +686,22 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
 
         if (!crossTile) {
             if (type0 == FINE_WATER) {
-                ctx.waterSeeds[ctx.waterSeedCount++] = idx0;
+                addWaterSeed(ctx, idx0);
             } else {
                 seedFineCorner(ctx, idx0, type0);
             }
         }
         if (type1 == FINE_WATER) {
-            ctx.waterSeeds[ctx.waterSeedCount++] = idx1;
+            addWaterSeed(ctx, idx1);
         } else {
             seedFineCorner(ctx, idx1, type1);
+        }
+    }
+
+    private static void addWaterSeed(WorkerContext ctx, int idx) {
+        if (ctx.waterSeeded[idx] == 0) {
+            ctx.waterSeeded[idx] = 1;
+            ctx.waterSeeds[ctx.waterSeedCount++] = idx;
         }
     }
 

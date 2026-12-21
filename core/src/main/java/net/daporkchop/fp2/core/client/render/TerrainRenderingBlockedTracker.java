@@ -234,7 +234,7 @@ public abstract class TerrainRenderingBlockedTracker implements AutoCloseable {
 
     private static long allocationSizeBytes(int factorChunkX, int factorChunkY, int factorChunkZ) {
         long sizeBits = (long) factorChunkX * factorChunkY * factorChunkZ;
-        return FLAGS_OFFSET + (PMath.roundUp(sizeBits, 32) >> 2);
+        return FLAGS_OFFSET + (PMath.roundUp(sizeBits, 32) >> 3);
     }
 
     @SuppressWarnings("PointlessArithmeticExpression")

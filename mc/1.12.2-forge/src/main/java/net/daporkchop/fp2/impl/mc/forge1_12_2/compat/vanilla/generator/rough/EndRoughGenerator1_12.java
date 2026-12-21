@@ -104,12 +104,23 @@ public class EndRoughGenerator1_12 extends AbstractDualContouringRoughVoxelGener
         int baseY = pos.minBlockY();
         int baseZ = pos.minBlockZ();
 
+        int minBlockY = baseY + (CACHE_MIN << level);
+        int maxBlockY = minBlockY + ((CACHE_SIZE - 1) << level);
+
         EndRoughContext1_12 ctx = this.ctx.get();
         ctx.init(baseX + (CACHE_MIN << level), baseZ + (CACHE_MIN << level), level);
+
+        if ((minBlockY >= 128 || maxBlockY < 0)
+                && !ctx.hasStructuresInYRange(minBlockY, maxBlockY)
+                && (level != 0 || !this.hasAnyExactDataNear(baseX, baseY, baseZ))) {
+            tile.extra(0L);
+            return;
+        }
+
         double[][] densityMap = this.densityMapCache.get();
 
         //blocks (both layers carry block density - the End has no liquids)
-        ctx.get3d(densityMap[1], baseY + (CACHE_MIN << level));
+        ctx.get3d(densityMap[1], minBlockY);
         System.arraycopy(densityMap[1], 0, densityMap[0], 0, densityMap[1].length);
 
         //actually create the mesh (using dual contouring)

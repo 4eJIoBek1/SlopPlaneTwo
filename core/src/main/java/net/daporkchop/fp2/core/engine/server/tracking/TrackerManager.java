@@ -551,7 +551,7 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
                 this.updateFuture = null;
             }
 
-            if (this.updateFuture != null //tile is still being loaded or is already being updated, we shouldn't try to update it again
+            if (this.loadFuture != null || this.updateFuture != null //tile is still being loaded or is already being updated, we shouldn't try to update it again
                 || handle.dirtyTimestamp() == ITileMetadata.TIMESTAMP_BLANK) { //tile isn't dirty, no need to update
                 this.updatePending = this.updateFuture != null;
                 return;

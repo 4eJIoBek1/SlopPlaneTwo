@@ -102,6 +102,7 @@ public class CPUCulledUniformRenderIndex<VertexType extends AttributeStruct> ext
     //this isn't even remotely as efficient as it could be, but i don't care
     protected final Map<TilePos, BakeStorage.Location[]> allLocations = DirectTilePosAccess.newPositionKeyedHashMap();
     protected final Map<TilePos, BakeStorage.Location[]>[] selectedLocations = uncheckedCast(PArrays.filledFrom(MAX_LODS, Map[]::new, DirectTilePosAccess::newPositionKeyedHashMap));
+    protected RenderIndex.DrawableMask drawableMask = new RenderIndex.DrawableMask(new byte[MAX_LODS]);
 
     /**
      * The buffer into which tile geometry is captured for shader pack compatibility, or {@code -1} if it hasn't been created yet.
@@ -167,14 +168,30 @@ public class CPUCulledUniformRenderIndex<VertexType extends AttributeStruct> ext
             level.clear();
         }
 
+        byte[] layerMaskPerLevel = new byte[MAX_LODS];
+
         //iterate over all the tile positions and draw commands
         this.allLocations.forEach((pos, commands) -> {
             int level = pos.level();
             if (!blockedTracker.renderingBlockedCoarse(level, pos.x(), pos.y(), pos.z())
                 && frustum.intersectsBB(pos.minBlockX(), pos.minBlockY(), pos.minBlockZ(), pos.maxBlockX(), pos.maxBlockY(), pos.maxBlockZ())) {
-                this.selectedLocations[pos.level()].put(pos, commands);
+                this.selectedLocations[level].put(pos, commands);
+                byte mask = layerMaskPerLevel[level];
+                for (int pass = 0; pass < RenderConstants.RENDER_PASS_COUNT; pass++) {
+                    if (commands[pass] != null) {
+                        mask |= (byte) (1 << pass);
+                    }
+                }
+                layerMaskPerLevel[level] = mask;
             }
         });
+
+        this.drawableMask = new RenderIndex.DrawableMask(layerMaskPerLevel);
+    }
+
+    @Override
+    public RenderIndex.DrawableMask drawableMask() {
+        return this.drawableMask;
     }
 
     @Override

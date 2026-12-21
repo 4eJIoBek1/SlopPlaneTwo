@@ -48,9 +48,12 @@ import net.daporkchop.fp2.core.util.datastructure.java.list.ArraySliceAsList;
 import net.daporkchop.fp2.core.util.datastructure.java.list.ListUtils;
 import net.daporkchop.lib.common.annotation.BorrowOwnership;
 import net.daporkchop.lib.common.pool.array.ArrayAllocator;
+import net.daporkchop.lib.common.pool.recycler.Recycler;
+import net.daporkchop.lib.common.reference.ReferenceStrength;
 import net.daporkchop.lib.common.reference.cache.Cached;
 import net.daporkchop.lib.primitive.list.LongList;
 import net.daporkchop.lib.primitive.list.array.LongArrayList;
+import net.daporkchop.lib.unsafe.PCleaner;
 import net.daporkchop.lib.unsafe.PUnsafe;
 
 import java.nio.ByteBuffer;
@@ -97,6 +100,35 @@ public class DefaultTileStorage implements FTileStorage {
     protected static final boolean OPTIMIZED_BULK_OPS = true;
 
     protected static final Cached<ArrayAllocator<ByteBuffer[]>> ALLOC_BYTEBUFFER_ARRAY = GlobalAllocators.getArrayAllocatorForComponentType(ByteBuffer.class);
+
+    private static final class DirectScratch {
+        private long addr;
+        private long capacity;
+        private PCleaner cleaner;
+        private volatile int keepAlive;
+
+        long ensureCapacity(long size) {
+            if (size > this.capacity) {
+                if (this.cleaner != null) {
+                    this.cleaner.clean();
+                    this.cleaner = null;
+                    this.addr = 0L;
+                    this.capacity = 0L;
+                }
+                long allocated = PUnsafe.allocateMemory(size);
+                this.addr = allocated;
+                this.capacity = size;
+                this.cleaner = PCleaner.cleaner(this, allocated);
+            }
+            return this.addr;
+        }
+
+        int keepAlive() {
+            return this.keepAlive;
+        }
+    }
+
+    protected static final Cached<DirectScratch> MULTI_SNAPSHOT_SCRATCH = Cached.threadLocal(DirectScratch::new, ReferenceStrength.SOFT);
 
     static {
         //we're reading longs directly out of byte arrays
@@ -292,17 +324,19 @@ public class DefaultTileStorage implements FTileStorage {
             final int tileMaxSize = toIntExact(Tile.CODEC.maxSize());
 
             ArrayAllocator<int[]> intArrayAlloc = ALLOC_INT.get();
+            ArrayAllocator<ByteBuffer[]> byteBufferArrayAlloc = ALLOC_BYTEBUFFER_ARRAY.get();
+            Recycler<ByteBuffer> byteBufferRecycler = DirectBufferHackery.byteRecycler();
 
             //helper variables for array sizes
 
             //allocate temporary arrays for the value sizes
             int[] sizes = intArrayAlloc.atLeast(multiplyExact(length, 2));
 
-            //allocate an array of direct ByteBuffers
-            ByteBuffer[] keyBuffers = new ByteBuffer[length];
-            ByteBuffer[] timestampTileBuffers = new ByteBuffer[length * 2];
+            //allocate arrays of direct ByteBuffers from the thread-local pool
+            ByteBuffer[] keyBuffers = byteBufferArrayAlloc.atLeast(length);
+            ByteBuffer[] timestampTileBuffers = byteBufferArrayAlloc.atLeast(length * 2);
 
-            //allocate temporary off-heap buffer for serialized keys, tile timestamps and tile data
+            //reuse thread-local off-heap scratch buffer for serialized keys, tile timestamps and tile data
             final long bufferKeysOffset = 0L;
             final int bufferKeysStride = TilePosCodec.size();
             final long bufferKeysSize = length * (long) bufferKeysStride;
@@ -317,23 +351,24 @@ public class DefaultTileStorage implements FTileStorage {
 
             final long bufferSize = bufferTilesOffset + bufferTilesSize;
 
-            long buffer = PUnsafe.allocateMemory(bufferSize);
+            DirectScratch scratch = MULTI_SNAPSHOT_SCRATCH.get();
             try {
+                long buffer = scratch.ensureCapacity(bufferSize);
                 //serialize keys and configure key buffers
                 for (int i = 0; i < length; i++) {
                     long addr = buffer + bufferKeysOffset + i * (long) bufferKeysStride;
                     TilePosCodec.store(positions.get(i), addr);
 
-                    keyBuffers[i] = DirectBufferHackery.wrapByte(addr, bufferKeysStride);
+                    keyBuffers[i] = DirectBufferHackery.reset(byteBufferRecycler.allocate(), addr, bufferKeysStride);
                 }
 
                 //configure buffers for timestamps and data
                 for (int i = 0, j = 0; i < length; i++) {
                     long timestampAddr = buffer + bufferTimestampsOffset + i * (long) bufferTimestampsStride;
-                    timestampTileBuffers[j++] = DirectBufferHackery.wrapByte(timestampAddr, bufferTimestampsStride);
+                    timestampTileBuffers[j++] = DirectBufferHackery.reset(byteBufferRecycler.allocate(), timestampAddr, bufferTimestampsStride);
 
                     long tileAddr = buffer + bufferTilesOffset + i * (long) bufferTilesStride;
-                    timestampTileBuffers[j++] = DirectBufferHackery.wrapByte(tileAddr, bufferTilesStride);
+                    timestampTileBuffers[j++] = DirectBufferHackery.reset(byteBufferRecycler.allocate(), tileAddr, bufferTilesStride);
                 }
 
                 //read all timestamps and values simultaneously
@@ -365,9 +400,21 @@ public class DefaultTileStorage implements FTileStorage {
                 }
                 return out;
             } finally {
-                PUnsafe.freeMemory(buffer);
-                Arrays.fill(timestampTileBuffers, null);
-                Arrays.fill(keyBuffers, null);
+                scratch.keepAlive();
+                for (int i = 0, n = length * 2; i < n; i++) {
+                    if (timestampTileBuffers[i] != null) {
+                        byteBufferRecycler.release(timestampTileBuffers[i]);
+                        timestampTileBuffers[i] = null;
+                    }
+                }
+                for (int i = 0; i < length; i++) {
+                    if (keyBuffers[i] != null) {
+                        byteBufferRecycler.release(keyBuffers[i]);
+                        keyBuffers[i] = null;
+                    }
+                }
+                byteBufferArrayAlloc.release(timestampTileBuffers);
+                byteBufferArrayAlloc.release(keyBuffers);
                 intArrayAlloc.release(sizes);
             }
         });
@@ -399,6 +446,34 @@ public class DefaultTileStorage implements FTileStorage {
         }
 
         return this.genericMultiGetTimestamps(positions, this.columnTimestamp);
+    }
+
+    @Override
+    @SneakyThrows(FStorageException.class)
+    public LongList multiTimestampAndDirtyTimestamp(@NonNull List<TilePos> positions) {
+        if (!OPTIMIZED_BULK_OPS) {
+            return FTileStorage.super.multiTimestampAndDirtyTimestamp(positions);
+        }
+
+        int length = positions.size();
+        LongList out = new LongArrayList(length << 1);
+        if (length == 0) {
+            return out;
+        }
+
+        List<byte[]> keyBytes = new ArrayList<>(length);
+        for (int i = 0; i < length; i++) {
+            keyBytes.add(TilePosCodec.toByteArray(positions.get(i)));
+        }
+
+        List<byte[]> results = this.storageInternal.readGet(access -> access.multiGet(
+                ListUtils.repeatSequence(this.listColumns_Timestamp_DirtyTimestamp, length),
+                ListUtils.repeatElements(keyBytes, 2)));
+
+        for (int i = 0, n = results.size(); i < n; i++) {
+            out.add(readTimestampFromNullableByteArray(results.get(i)));
+        }
+        return out;
     }
 
     @Override
@@ -453,7 +528,7 @@ public class DefaultTileStorage implements FTileStorage {
                     access.put(this.columnTimestamp, keyBytes, toByteArrayLongLE(metadata.timestamp()));
 
                     //clear dirty timestamp if needed
-                    if (metadata.timestamp() >= dirtyTimestamp) {
+                    if (dirtyTimestamp != TIMESTAMP_BLANK && metadata.timestamp() >= dirtyTimestamp) {
                         access.delete(this.columnDirtyTimestamp, keyBytes);
                     }
 

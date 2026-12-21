@@ -92,6 +92,7 @@ public final class Tracker {
     private final Set<TilePos> loadedPositions;
     private final Set<TilePos> waitingPositions = ConcurrentHashMap.newKeySet();
     private final Queue<TilePos> doneWaitingPositions = new ConcurrentLinkedQueue<>();
+    private final Queue<TilePos> failedWaitingPositions = new ConcurrentLinkedQueue<>();
 
     //these are using a single object reference instead of flattened fields to allow the value to be replaced atomically. to ensure coherent access to the values,
     // readers must take care never to dereference the fields more than once.
@@ -259,6 +260,9 @@ public final class Tracker {
                 fp2().log().trace("clearWaiting: failed to promote " + pos + " from waiting to loaded, was it cancelled?");
             }
         }
+        for (TilePos pos; (pos = this.failedWaitingPositions.poll()) != null; ) {
+            this.waitingPositions.remove(pos);
+        }
 
         //remove the rest of the waiting positions, stop tracking them and re-add them to the load queue
         Set<TilePos> waitingPositions = DirectTilePosAccess.clonePositionsAsHashSet(this.waitingPositions);
@@ -316,6 +320,9 @@ public final class Tracker {
                         fp2().log().trace("updateWaiting: failed to promote " + pos + " from waiting to loaded, was it cancelled?");
                     }
                 }
+                for (TilePos pos; (pos = this.failedWaitingPositions.poll()) != null; ) {
+                    this.waitingPositions.remove(pos);
+                }
 
                 if (!this.queuedPositions.isEmpty()) {
                     int baseTarget = fp2().globalConfig().performance().terrainThreads() - this.context.queuedTilesToSend();
@@ -348,7 +355,7 @@ public final class Tracker {
             } finally {
                 this.waitingLock.unlock();
             }
-        } while (!this.closed && (this.waitingDirty.get() || !this.doneWaitingPositions.isEmpty() || (targetLoadQueueSize > 0 && this.waitingPositions.size() < targetLoadQueueSize)));
+        } while (!this.closed && (this.waitingDirty.get() || !this.doneWaitingPositions.isEmpty() || !this.failedWaitingPositions.isEmpty() || (targetLoadQueueSize > 0 && this.waitingPositions.size() < targetLoadQueueSize)));
     }
 
     /**
@@ -366,7 +373,7 @@ public final class Tracker {
                 this.context.sendTile((TileSnapshot) snapshot);
 
                 //mark the position as done waiting
-                checkState(this.doneWaitingPositions.add(pos), "couldn't mark completed position as done waiting: ", pos);
+                checkState(this.doneWaitingPositions.add(pos), "couldn't mark completed position as done waiting: %s", pos);
 
                 //try to fill up the load queue again to compensate for the removal of this position
                 this.updateWaiting();
@@ -386,7 +393,10 @@ public final class Tracker {
      */
     @CalledFromAnyThread
     void notifyFailed(@NonNull TilePos pos) {
-        //no-op
+        if (this.waitingPositions.contains(pos)) {
+            this.failedWaitingPositions.add(pos);
+            this.updateWaiting();
+        }
     }
 
     /**

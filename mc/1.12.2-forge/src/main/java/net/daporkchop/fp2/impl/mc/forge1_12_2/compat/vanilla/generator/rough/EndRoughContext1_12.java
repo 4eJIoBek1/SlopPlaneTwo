@@ -204,8 +204,10 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
             }
         }
 
+        int step = 1 << level;
+        int spanBlocks = (this.size - 1) * step;
+
         if (this.endCities != null || this.cqrStructures != null || this.rcStructures != null) {
-            int spanBlocks = (this.size - 1) << level;
             if (this.endCities != null) {
                 this.endCities.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this);
             }
@@ -216,6 +218,67 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
                 this.rcStructures.prepareForTile(baseX, baseX + spanBlocks, baseZ, baseZ + spanBlocks, level, this, null);
             }
         }
+
+        this.densityColumnsComputed = false;
+    }
+
+    private boolean densityColumnsComputed = false;
+
+    private void ensureDensityColumns() {
+        if (this.densityColumnsComputed) {
+            return;
+        }
+        this.densityColumnsComputed = true;
+
+        int level = this.level;
+        int step = 1 << level;
+        int spanBlocks = (this.size - 1) * step;
+
+        //Precompute the 33-node density noise columns once per (baseX, baseZ, level) column batch.
+        //Vanilla always samples the three density noises on the native lattice: columns every 8 blocks, y nodes
+        //  every 4 blocks, with the y index run starting at 0 (the full run is 3*33*3 nodes per chunk). The y run
+        //  MUST start at 0 because NoiseGeneratorImproved keeps a per-column cache of x-interpolated corner gradients.
+        boolean exactH = level >= EH_SHIFT;
+        if (exactH) { //samples are grid-aligned: one column per tile node
+            this.regionGX0 = Math.floorDiv(this.baseX, EH_SIZE);
+            this.regionGZ0 = Math.floorDiv(this.baseZ, EH_SIZE);
+            this.regionHStride = step >> EH_SHIFT;
+            this.regionNX = this.regionNZ = this.size;
+        } else { //finer than the vanilla grid: cover the native columns and interpolate
+            this.regionGX0 = Math.floorDiv(this.baseX - 1, EH_SIZE);
+            this.regionGZ0 = Math.floorDiv(this.baseZ - 1, EH_SIZE);
+            int maxGX = Math.floorDiv(this.baseX + spanBlocks - 1, EH_SIZE);
+            int maxGZ = Math.floorDiv(this.baseZ + spanBlocks - 1, EH_SIZE);
+            this.regionHStride = 1;
+            this.regionNX = maxGX - this.regionGX0 + 2;
+            this.regionNZ = maxGZ - this.regionGZ0 + 2;
+        }
+        this.regionNY = COLUMN_NODES;
+
+        this.pnrRegion = ensureCapacity(this.pnrRegion, this.regionNX * this.regionNZ * this.regionNY);
+        this.arRegion = ensureCapacity(this.arRegion, this.regionNX * this.regionNZ * this.regionNY);
+        this.brRegion = ensureCapacity(this.brRegion, this.regionNX * this.regionNZ * this.regionNY);
+
+        for (int ix = 0; ix < this.regionNX; ix++) {
+            int gx = this.regionGX0 + ix * this.regionHStride;
+            for (int iz = 0; iz < this.regionNZ; iz++) {
+                int gz = this.regionGZ0 + iz * this.regionHStride;
+                int idx = (ix * this.regionNZ + iz) * this.regionNY;
+
+                this.perlinNoise1.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, MAIN_XZ, MAIN_Y, MAIN_XZ);
+                System.arraycopy(this.colBuf, 0, this.pnrRegion, idx, COLUMN_NODES);
+                this.lperlinNoise1.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, NOISE_XZ, NOISE_Y, NOISE_XZ);
+                System.arraycopy(this.colBuf, 0, this.arRegion, idx, COLUMN_NODES);
+                this.lperlinNoise2.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, COLUMN_NODES, 1, NOISE_XZ, NOISE_Y, NOISE_XZ);
+                System.arraycopy(this.colBuf, 0, this.brRegion, idx, COLUMN_NODES);
+            }
+        }
+    }
+
+    public boolean hasStructuresInYRange(int minBlockY, int maxBlockY) {
+        return (this.endCities != null && this.endCities.overlapsY(minBlockY, maxBlockY))
+                || (this.cqrStructures != null && this.cqrStructures.overlapsY(minBlockY, maxBlockY))
+                || (this.rcStructures != null && this.rcStructures.overlapsY(minBlockY, maxBlockY));
     }
 
     @Override
@@ -482,6 +545,7 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
      * @param baseY the base Y coordinate (in blocks, already includes cache padding)
      */
     public void get3d(@NonNull double[] out, int baseY) {
+        this.ensureDensityColumns();
         this.baseY = baseY;
         this.hasStateOverrides = false;
         this.hasEmissive = false;
@@ -499,49 +563,6 @@ public class EndRoughContext1_12 implements CQRTerrainAccess1_12 {
         int minBlockY = baseY;
         int minBlockZ = this.baseZ;
         int spanBlocks = (size - 1) * step;
-
-        //Vanilla always samples the three density noises on the native lattice: columns every 8 blocks, y nodes
-        //  every 4 blocks, with the y index run starting at 0 (the full run is 3*33*3 nodes per chunk). The y run
-        //  MUST start at 0 (and not at the first node we actually need) because NoiseGeneratorImproved keeps a
-        //  per-column cache of x-interpolated corner gradients which is only refreshed when floor(y) changes: the
-        //  values at a node depend on the entire run prefix. Sampling a shifted or shortened run silently produces
-        //  different (wrong) values. Columns are independent of each other, so one vanilla run per column is safe.
-        if (exactH) { //samples are grid-aligned: one column per tile node
-            this.regionGX0 = Math.floorDiv(minBlockX, EH_SIZE);
-            this.regionGZ0 = Math.floorDiv(minBlockZ, EH_SIZE);
-            this.regionHStride = step >> EH_SHIFT;
-            this.regionNX = this.regionNZ = size;
-        } else { //finer than the vanilla grid: cover the native columns and interpolate
-            this.regionGX0 = Math.floorDiv(minBlockX - 1, EH_SIZE);
-            this.regionGZ0 = Math.floorDiv(minBlockZ - 1, EH_SIZE);
-            int maxGX = Math.floorDiv(minBlockX + spanBlocks - 1, EH_SIZE);
-            int maxGZ = Math.floorDiv(minBlockZ + spanBlocks - 1, EH_SIZE);
-            this.regionHStride = 1;
-            this.regionNX = maxGX - this.regionGX0 + 2;
-            this.regionNZ = maxGZ - this.regionGZ0 + 2;
-        }
-        //y run prefix: 0..(highest needed node + 1), capped at the vanilla length. The region must always cover at
-        //  least two nodes (nothing can be interpolated on a single node), which can happen for tiles far below y=0.
-        this.regionNY = Math.max(Math.min(((minBlockY + spanBlocks) >> EV_SHIFT) + 2, COLUMN_NODES), 2);
-
-        this.pnrRegion = ensureCapacity(this.pnrRegion, this.regionNX * this.regionNZ * this.regionNY);
-        this.arRegion = ensureCapacity(this.arRegion, this.regionNX * this.regionNZ * this.regionNY);
-        this.brRegion = ensureCapacity(this.brRegion, this.regionNX * this.regionNZ * this.regionNY);
-
-        for (int ix = 0; ix < this.regionNX; ix++) {
-            int gx = this.regionGX0 + ix * this.regionHStride;
-            for (int iz = 0; iz < this.regionNZ; iz++) {
-                int gz = this.regionGZ0 + iz * this.regionHStride;
-                int idx = (ix * this.regionNZ + iz) * this.regionNY;
-
-                this.perlinNoise1.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, this.regionNY, 1, MAIN_XZ, MAIN_Y, MAIN_XZ);
-                System.arraycopy(this.colBuf, 0, this.pnrRegion, idx, this.regionNY);
-                this.lperlinNoise1.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, this.regionNY, 1, NOISE_XZ, NOISE_Y, NOISE_XZ);
-                System.arraycopy(this.colBuf, 0, this.arRegion, idx, this.regionNY);
-                this.lperlinNoise2.generateNoiseOctaves(this.colBuf, gx, 0, gz, 1, this.regionNY, 1, NOISE_XZ, NOISE_Y, NOISE_XZ);
-                System.arraycopy(this.colBuf, 0, this.brRegion, idx, this.regionNY);
-            }
-        }
 
         for (int i = 0, dx = 0; dx < size; dx++) {
             int blockX = minBlockX + (dx << level);

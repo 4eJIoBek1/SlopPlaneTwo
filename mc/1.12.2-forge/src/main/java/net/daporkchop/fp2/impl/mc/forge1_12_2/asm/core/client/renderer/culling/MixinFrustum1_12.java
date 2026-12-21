@@ -20,16 +20,17 @@
 package net.daporkchop.fp2.impl.mc.forge1_12_2.asm.core.client.renderer.culling;
 
 import lombok.NonNull;
-import net.daporkchop.fp2.common.util.DirectBufferHackery;
 import net.daporkchop.fp2.core.client.IFrustum;
 import net.daporkchop.fp2.gl.shader.ShaderProgram;
-import net.daporkchop.lib.unsafe.PUnsafe;
 import net.minecraft.client.renderer.culling.ClippingHelper;
 import net.minecraft.client.renderer.culling.Frustum;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
 /**
@@ -39,6 +40,9 @@ import java.nio.FloatBuffer;
  */
 @Mixin(Frustum.class)
 public abstract class MixinFrustum1_12 implements IFrustum {
+    @Unique
+    private static final ThreadLocal<ByteBuffer> FP2_CLIPPING_PLANES_BUFFER = new ThreadLocal<>();
+
     @Shadow
     @Final
     private ClippingHelper clippingHelper;
@@ -71,16 +75,18 @@ public abstract class MixinFrustum1_12 implements IFrustum {
         float[][] frustum = this.clippingHelper.frustum;
 
         uniformSetter.set1ui(locations.u_ClippingPlaneCount, frustum.length);
-        long address = PUnsafe.allocateMemory(frustum.length * (4 * Float.BYTES));
-        try {
-            FloatBuffer buffer = DirectBufferHackery.wrapFloat(address, frustum.length * 4);
-            for (float[] plane : frustum) {
-                buffer.put(plane);
-            }
-            buffer.clear();
-            uniformSetter.set4f(locations.u_ClippingPlanes, buffer);
-        } finally {
-            PUnsafe.freeMemory(address);
+        int byteSize = frustum.length * (4 * Float.BYTES);
+        ByteBuffer raw = FP2_CLIPPING_PLANES_BUFFER.get();
+        if (raw == null || raw.capacity() < byteSize) {
+            raw = ByteBuffer.allocateDirect(byteSize).order(ByteOrder.nativeOrder());
+            FP2_CLIPPING_PLANES_BUFFER.set(raw);
         }
+        raw.clear().limit(byteSize);
+        FloatBuffer buffer = raw.asFloatBuffer();
+        for (float[] plane : frustum) {
+            buffer.put(plane);
+        }
+        buffer.flip();
+        uniformSetter.set4f(locations.u_ClippingPlanes, buffer);
     }
 }

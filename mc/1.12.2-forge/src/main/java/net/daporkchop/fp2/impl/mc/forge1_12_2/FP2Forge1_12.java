@@ -70,7 +70,7 @@ public final class FP2Forge1_12 extends FP2Core {
         //sanity check because i'm not entirely sure what kind of crazy shit mods do with dimension types, and i want to be sure not to screw anything up
         for (DimensionType otherType : DimensionType.values()) {
             if (otherType != dimensionType) {
-                checkState(!dimensionType.getName().equals(otherType.getName()), "multiple dimension types with name '%s' exist, ids=[%d, %d]", dimensionType.getId(), otherType.getId());
+                checkState(!dimensionType.getName().equals(otherType.getName()), "multiple dimension types with name '%s' exist, ids=[%d, %d]", dimensionType.getName(), dimensionType.getId(), otherType.getId());
             }
         }
 

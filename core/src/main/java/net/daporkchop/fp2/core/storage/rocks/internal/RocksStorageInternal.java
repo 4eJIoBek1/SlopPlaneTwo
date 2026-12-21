@@ -278,11 +278,15 @@ public class RocksStorageInternal extends ReentrantReadWriteLock implements FSto
             this.open = false;
 
             //set the column family handle in each RocksStorageColumnInternal to null in order to cause any illegal accesses after we've already closed to fail
-            this.columnFamilyNamesToColumns.values().forEach(column -> column.handle(null));
+            if (this.columnFamilyNamesToColumns != null) {
+                this.columnFamilyNamesToColumns.values().forEach(column -> column.handle(null));
+            }
 
             //notify the storage that we've stopped using all the column families
             // (assume we already hold a write lock on the storage)
-            this.storage.releaseColumnFamilies(this.columnFamilyNames);
+            if (this.columnFamilyNames != null) {
+                this.storage.releaseColumnFamilies(this.columnFamilyNames);
+            }
         }
     }
 

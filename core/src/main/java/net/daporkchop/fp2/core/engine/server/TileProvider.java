@@ -82,7 +82,8 @@ public abstract class TileProvider implements IFarTileProvider {
 
     protected final Scheduler<PriorityTask, ITileHandle> scheduler; //TODO: make this global rather than per-mode and per-dimension
 
-    protected Set<TilePos> updatesPending = new ObjectRBTreeSet<>();
+    protected final Set<TilePos> updatesPending = new ObjectRBTreeSet<>();
+    protected boolean updateQueueClosed = false;
     protected volatile boolean hasPendingDirtyUpdates = false;
     protected long lastCompletedTick = -1L;
 
@@ -151,7 +152,7 @@ public abstract class TileProvider implements IFarTileProvider {
              TrackerManager trackerManager = this.trackerManager) {
 
             if (this.open) { //the provider has been fully opened, we should unregister ourself from the event bus and flush all the queues
-                fp2().eventBus().unregister(this);
+                this.world.eventBus().unregister(this);
 
                 this.onTickEnd(null);
                 this.shutdownUpdateQueue();
@@ -244,8 +245,10 @@ public abstract class TileProvider implements IFarTileProvider {
     protected void scheduleForUpdate(@NonNull Collection<TilePos> positions) {
         positions.forEach(pos -> checkArg(pos.level() == 0, "position must be at level 0! %s", pos));
 
-        //noinspection SynchronizeOnNonFinalField
         synchronized (this.updatesPending) {
+            if (this.updateQueueClosed) {
+                return;
+            }
             if (!positions.isEmpty()) {
                 this.hasPendingDirtyUpdates = true;
             }
@@ -269,6 +272,9 @@ public abstract class TileProvider implements IFarTileProvider {
 
     @Synchronized("updatesPending")
     protected void flushUpdateQueue() {
+        if (this.updateQueueClosed) {
+            return;
+        }
         checkState(this.lastCompletedTick >= 0L, "flushed update queue before any game ticks were completed?!?");
 
         if (!this.updatesPending.isEmpty()) {
@@ -292,7 +298,8 @@ public abstract class TileProvider implements IFarTileProvider {
     @Synchronized("updatesPending")
     protected void shutdownUpdateQueue() {
         this.flushUpdateQueue();
-        this.updatesPending = null;
+        this.updateQueueClosed = true;
+        this.updatesPending.clear();
     }
 
     /**

@@ -197,18 +197,13 @@ abstract class MixinEntityRenderer1_12 implements IMixinEntityRenderer1_12 {
     @Unique
     private void fp2_initFogColor(DrawState drawState) {
         //buffer needs to fit 16 elements, but only the first 4 will be used
-        long addr = PUnsafe.allocateMemory(16 * FLOAT_SIZE);
-        try {
-            FloatBuffer buffer = DirectBufferHackery.wrapFloat(addr, 16);
-            glGetFloat(GL_FOG_COLOR, buffer);
+        FloatBuffer buffer = (FloatBuffer) this.fp2_tempMatrix.clear();
+        glGetFloat(GL_FOG_COLOR, buffer);
 
-            drawState.fogColorR = buffer.get(0);
-            drawState.fogColorG = buffer.get(1);
-            drawState.fogColorB = buffer.get(2);
-            drawState.fogColorA = buffer.get(3);
-        } finally {
-            PUnsafe.freeMemory(addr);
-        }
+        drawState.fogColorR = buffer.get(0);
+        drawState.fogColorG = buffer.get(1);
+        drawState.fogColorB = buffer.get(2);
+        drawState.fogColorA = buffer.get(3);
     }
 
     //use reversed-z projection with infinite zFar everywhere

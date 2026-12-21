@@ -111,7 +111,9 @@ public class FP2Server1_12 extends FP2Server {
     @FEventHandler
     protected void onServerStopped(FMLServerStoppedEvent event) {
         MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
-        ((IMixinMinecraftServer1_12) server).fp2_closeWorldServer();
+        if (server != null) {
+            ((IMixinMinecraftServer1_12) server).fp2_closeWorldServer();
+        }
     }
 
     //forge events

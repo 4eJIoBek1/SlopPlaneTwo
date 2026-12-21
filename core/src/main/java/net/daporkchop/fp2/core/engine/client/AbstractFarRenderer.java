@@ -481,6 +481,10 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
 
         RenderIndex.DrawableMask drawableMask = this.renderIndex.drawableMask();
 
+        if (!drawableMask.shouldDrawAnything()) { //early exit if nothing is drawable
+            return;
+        }
+
         if (ShaderPackCompat.isActive()) {
             ShaderPackCompat.Renderer shaderPack = ShaderPackCompat.renderer();
             if (shaderPack != null && shaderPack.isShadowPass()) {
@@ -495,7 +499,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
             drawableMask = drawableMask.copyOfLevelRange(1, EngineConstants.MAX_LODS);
         }
 
-        if (!drawableMask.shouldDrawAnything()) { //early exit if nothing is drawable
+        if (!drawableMask.shouldDrawAnything()) { //early exit if nothing is drawable after filtering
             return;
         }
 
@@ -679,10 +683,6 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
             this.levelRenderer.textureUVs().gpuQuadLists().bind(this.gl);
 
             this.renderIndex.drawShaderPackWater(cameraState, shaderPack, xfbShaderProgram);
-
-            try (val uniforms = this.cameraStateUniformsBuffer.update()) {
-                cameraState.configureUniforms(uniforms);
-            }
         }
     }
 

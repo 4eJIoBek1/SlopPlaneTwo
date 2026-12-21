@@ -148,6 +148,25 @@ public interface FTileStorage extends FStorageItem {
     }
 
     /**
+     * Gets both the timestamp and dirty timestamp of multiple tiles in a single batch read.
+     * <p>
+     * The returned list has length {@code 2 * positions.size()}, with {@code timestamp} at index {@code 2 * i}
+     * and {@code dirtyTimestamp} at index {@code 2 * i + 1}.
+     *
+     * @param positions the positions of the tiles to query
+     * @return interleaved timestamps and dirty timestamps
+     */
+    default LongList multiTimestampAndDirtyTimestamp(@NonNull List<TilePos> positions) {
+        LongList out = new LongArrayList(positions.size() << 1);
+        for (TilePos pos : positions) {
+            ITileHandle handle = this.handleFor(pos);
+            out.add(handle.timestamp());
+            out.add(handle.dirtyTimestamp());
+        }
+        return out;
+    }
+
+    /**
      * Marks multiple tiles as dirty as of the given timestamp.
      * <p>
      * Conceptually implemented by

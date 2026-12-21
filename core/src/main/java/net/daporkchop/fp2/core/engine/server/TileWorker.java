@@ -53,7 +53,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.LongConsumer;
 import java.util.stream.Collectors;
-import java.util.stream.StreamSupport;
 
 import static net.daporkchop.fp2.core.FP2Core.*;
 import static net.daporkchop.fp2.core.debug.FP2Debug.*;
@@ -196,7 +195,7 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
 
             //update tile contents
             this.provider.storage().multiSet(state.positions(),
-                    StreamSupport.stream(state.minimumTimestamps().spliterator(), false).map(ITileMetadata::ofTimestamp).collect(Collectors.toList()),
+                    metadatasForTimestamps(state.minimumTimestamps()),
                     Arrays.asList(tiles));
 
             //if a game tick completed while rough generation was running on an uninitialized tile and vanilla terrain now exists
@@ -223,6 +222,15 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
         state.completeAll();
     }
 
+    private static List<ITileMetadata> metadatasForTimestamps(@NonNull LongList timestamps) {
+        int n = timestamps.size();
+        List<ITileMetadata> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            out.add(ITileMetadata.ofTimestamp(timestamps.get(i)));
+        }
+        return out;
+    }
+
     protected void generateExact(@NonNull State state, boolean allowGeneration) throws GenerationNotAllowedException {
         try (FBlockLevel exactWorld = this.provider.world().exactBlockLevelHolder().worldFor(allowGeneration
                 ? ExactFBlockLevelHolder.AllowGenerationRequirement.ALLOWED
@@ -236,6 +244,10 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
                 state.tryAcquire(batchPositions, SharedFutureScheduler.AcquisitionStrategy.TRY_STEAL_EXISTING_OR_CREATE);
             });
 
+            if (state.considerExit()) {
+                return;
+            }
+
             //actually do exact generation
             Recycler<Tile> tileRecycler = Tile.recycler();
             //TODO: T[] tiles = tileRecycler.allocate(state.positions().size(), this.provider.mode()::tileArray);
@@ -246,7 +258,7 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
 
                 //update tile contents
                 this.provider.storage().multiSet(state.positions(),
-                        StreamSupport.stream(state.minimumTimestamps().spliterator(), false).map(ITileMetadata::ofTimestamp).collect(Collectors.toList()),
+                        metadatasForTimestamps(state.minimumTimestamps()),
                         Arrays.asList(tiles));
             } finally {
                 //TODO: tileRecycler.release(tiles);
@@ -394,14 +406,13 @@ public class TileWorker implements SharedFutureScheduler.WorkFunction<PriorityTa
         //if any source tiles were already dirty (or updated to a newer timestamp after our snapshot) while this parent tile
         //  was uninitialized, multiMarkDirty would have skipped the parent because its timestamp was TIMESTAMP_BLANK.
         //  Propagate the newest child dirty/update timestamp now that the parent handle is initialized.
-        LongList currentChildTimestamps = this.provider.storage().multiTimestamp(uniqueValidSourcePositions);
-        LongList currentChildDirtyTimestamps = this.provider.storage().multiDirtyTimestamp(uniqueValidSourcePositions);
+        LongList currentChildTimestampsAndDirty = this.provider.storage().multiTimestampAndDirtyTimestamp(uniqueValidSourcePositions);
         Object2LongOpenHashMap<TilePos> childDirtyByPos = new Object2LongOpenHashMap<>(uniqueValidSourcePositions.size());
         childDirtyByPos.defaultReturnValue(ITileMetadata.TIMESTAMP_BLANK);
         for (int i = 0; i < uniqueValidSourcePositions.size(); i++) {
             TilePos childPos = uniqueValidSourcePositions.get(i);
-            long dirtyTs = currentChildDirtyTimestamps.get(i);
-            long currentTs = currentChildTimestamps.get(i);
+            long currentTs = currentChildTimestampsAndDirty.get(i << 1);
+            long dirtyTs = currentChildTimestampsAndDirty.get((i << 1) + 1);
             long snapTs = sourceSnapTimestamps[i];
             long effectiveDirtyTs = dirtyTs;
             if (currentTs > snapTs) {

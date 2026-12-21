@@ -30,6 +30,7 @@ import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.cc.FP2CubicChunks1_12;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.client.renderer.ViewFrustum;
 import net.minecraft.client.renderer.chunk.CompiledChunk;
+import net.minecraft.client.renderer.chunk.RenderChunk;
 import net.minecraft.client.renderer.culling.ICamera;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
@@ -37,6 +38,8 @@ import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -81,6 +84,10 @@ public class TerrainRenderingBlockedTracker1_12 extends TerrainRenderingBlockedT
             return 0L; //return an invalid face index, which will become negative when decoded
         }
     }
+
+    private long[] scratchSrcFlags;
+    private Chunk[] scratchLoadedColumns;
+    private boolean[] scratchColumnChecked;
 
     public TerrainRenderingBlockedTracker1_12(FP2Client client) {
         super(client);
@@ -141,25 +148,47 @@ public class TerrainRenderingBlockedTracker1_12 extends TerrainRenderingBlockedT
         int camChunkY = viewEntity != null ? floorI(viewEntity.posY + viewEntity.getEyeHeight()) >> 4 : floorI(((ATRenderGlobal1_12) renderGlobal).getFrustumUpdatePosY()) >> 4;
         int camChunkZ = viewEntity != null ? floorI(viewEntity.posZ) >> 4 : floorI(((ATRenderGlobal1_12) renderGlobal).getFrustumUpdatePosZ()) >> 4;
 
-        long[] srcFlags = new long[factorChunkX * factorChunkY * factorChunkZ];
-        Chunk[] loadedColumns = cubic ? null : new Chunk[factorChunkX * factorChunkZ];
-        boolean[] columnChecked = cubic ? null : new boolean[factorChunkX * factorChunkZ];
+        int gridLen = factorChunkX * factorChunkY * factorChunkZ;
+        if (this.scratchSrcFlags == null || this.scratchSrcFlags.length < gridLen) {
+            this.scratchSrcFlags = new long[gridLen];
+        } else {
+            Arrays.fill(this.scratchSrcFlags, 0, gridLen, 0L);
+        }
+        long[] srcFlags = this.scratchSrcFlags;
+
+        int colLen = factorChunkX * factorChunkZ;
+        Chunk[] loadedColumns;
+        boolean[] columnChecked;
+        if (cubic) {
+            loadedColumns = null;
+            columnChecked = null;
+        } else {
+            if (this.scratchLoadedColumns == null || this.scratchLoadedColumns.length < colLen) {
+                this.scratchLoadedColumns = new Chunk[colLen];
+                this.scratchColumnChecked = new boolean[colLen];
+            } else {
+                Arrays.fill(this.scratchColumnChecked, 0, colLen, false);
+            }
+            loadedColumns = this.scratchLoadedColumns;
+            columnChecked = this.scratchColumnChecked;
+        }
+
         //iterate over all the ContainerLocalRenderInformation instances, because they indicate:
         // - which direction to enter a RenderChunk from
         // - whether or not a RenderChunk is actually selected to be rendered
-        ((ATRenderGlobal1_12) renderGlobal).getRenderInfos().forEach(containerLocalRenderInformation -> {
+        List<ATRenderGlobal__ContainerLocalRenderInformation1_12> renderInfos = ((ATRenderGlobal1_12) renderGlobal).getRenderInfos();
+        for (int i = 0, len = renderInfos.size(); i < len; i++) {
+            ATRenderGlobal__ContainerLocalRenderInformation1_12 containerLocalRenderInformation = renderInfos.get(i);
             BlockPos pos = containerLocalRenderInformation.getRenderChunk().getPosition();
             int chunkX = pos.getX() >> 4;
             int chunkY = pos.getY() >> 4;
             int chunkZ = pos.getZ() >> 4;
 
-            assert chunkX >= minChunkX && chunkX < maxChunkX && chunkY >= minChunkY && chunkY < maxChunkY && chunkZ >= minChunkZ && chunkZ < maxChunkZ
-                    : "RenderChunk(" + chunkX + ',' + chunkY + ',' + chunkZ + ") is outside of render distance: from (" + minChunkX + ',' + minChunkY + ',' + minChunkZ + ") to (" + maxChunkX + ',' + maxChunkY + ',' + maxChunkZ + ')';
             int gx = chunkX + offsetChunkX;
             int gy = chunkY + offsetChunkY;
             int gz = chunkZ + offsetChunkZ;
             if (gx < 0 || gx >= factorChunkX || gy < 0 || gy >= factorChunkY || gz < 0 || gz >= factorChunkZ) { //the render info list may briefly contain chunks outside of the grid, e.g. immediately after a render distance change - simply ignore those
-                return;
+                continue;
             }
             int index = (gx * factorChunkY + gy) * factorChunkZ + gz;
 
@@ -169,7 +198,7 @@ public class TerrainRenderingBlockedTracker1_12 extends TerrainRenderingBlockedT
                 // outer edge of render distance: conservative, don't mark as blocked to prevent gaps,
                 //   but mark FLAG_VANILLA_SELECTED so inner neighbors know vanilla is rendering this chunk
                 srcFlags[index] |= FLAG_VANILLA_SELECTED;
-                return;
+                continue;
             }
 
             long flags = 0L;
@@ -182,13 +211,15 @@ public class TerrainRenderingBlockedTracker1_12 extends TerrainRenderingBlockedT
 
             flags |= FLAG_SELECTED | FLAG_VANILLA_SELECTED;
             srcFlags[index] |= flags;
-        });
+        }
 
         //iterate over all the RenderChunks, because they indicate:
         // - whether or not a RenderChunk's frame index is up-to-date, which can be used to determine whether a RenderChunk would have been selected but failed the frustum check
         // - whether or not a RenderChunk has been baked
         // - the RenderChunk's neighbor visibility graph
-        Stream.of(viewFrustum.renderChunks).forEach(renderChunk -> {
+        RenderChunk[] renderChunks = viewFrustum.renderChunks;
+        for (int i = 0, len = renderChunks.length; i < len; i++) {
+            RenderChunk renderChunk = renderChunks[i];
             long flags = 0L;
 
             if (((ATRenderChunk1_12) renderChunk).getFrameIndex() == frameCount) {
@@ -212,8 +243,6 @@ public class TerrainRenderingBlockedTracker1_12 extends TerrainRenderingBlockedT
             int chunkX = pos.getX() >> 4;
             int chunkY = pos.getY() >> 4;
             int chunkZ = pos.getZ() >> 4;
-            assert chunkX >= minChunkX && chunkX < maxChunkX && chunkY >= minChunkY && chunkY < maxChunkY && chunkZ >= minChunkZ && chunkZ < maxChunkZ
-                    : "RenderChunk(" + chunkX + ',' + chunkY + ',' + chunkZ + ") is outside of render distance: from (" + minChunkX + ',' + minChunkY + ',' + minChunkZ + ") to (" + maxChunkX + ',' + maxChunkY + ',' + maxChunkZ + ')';
             int gx = chunkX + offsetChunkX;
             int gy = chunkY + offsetChunkY;
             int gz = chunkZ + offsetChunkZ;
@@ -249,7 +278,10 @@ public class TerrainRenderingBlockedTracker1_12 extends TerrainRenderingBlockedT
                 }
                 srcFlags[gridIdx] |= flags;
             }
-        });
+        }
+        if (loadedColumns != null) {
+            Arrays.fill(loadedColumns, 0, colLen, null);
+        }
 
         //iterate over the whole grid again, setting the flag to indicate fp2 rendering is blocked by the RenderChunk at the given position if
         //  the following applies:

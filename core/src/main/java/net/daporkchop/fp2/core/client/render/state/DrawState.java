@@ -64,7 +64,8 @@ public final class DrawState implements Cloneable<DrawState> {
         uniforms.fogDensity(this.fogDensity);
         uniforms.fogStart(this.fogStart);
         uniforms.fogEnd(this.fogEnd);
-        uniforms.fogScale(1.0f / (this.fogEnd - this.fogStart));
+        float fogRange = this.fogEnd - this.fogStart;
+        uniforms.fogScale(fogRange != 0.0f ? 1.0f / fogRange : 0.0f);
 
         //misc. GL state
         uniforms.alphaRefCutout(this.alphaRefCutout);

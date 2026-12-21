@@ -78,8 +78,10 @@ abstract class MixinRenderGlobal1_12 implements IMixinRenderGlobal1_12 {
                     shift = At.Shift.AFTER),
             require = 1)
     private void fp2_loadRenderers_onDestroyViewFrustum(CallbackInfo ci) {
-        this.fp2_vanillaRenderabilityTracker.close();
-        this.fp2_vanillaRenderabilityTracker = null;
+        if (this.fp2_vanillaRenderabilityTracker != null) {
+            this.fp2_vanillaRenderabilityTracker.close();
+            this.fp2_vanillaRenderabilityTracker = null;
+        }
     }
 
     @Inject(method = "Lnet/minecraft/client/renderer/RenderGlobal;loadRenderers()V",
@@ -209,7 +211,7 @@ abstract class MixinRenderGlobal1_12 implements IMixinRenderGlobal1_12 {
             at = @At(value = "RETURN"),
             require = 1, allow = 2)
     private void fp2_renderBlockLayer_afterCutoutShadow(BlockRenderLayer layer, double partialTicks, int pass, Entity entityIn, CallbackInfoReturnable<Integer> cir) {
-        if (layer != BlockRenderLayer.CUTOUT || !of_Shaders_isShadowPass()) {
+        if (layer != BlockRenderLayer.CUTOUT || !ShaderPackCompat.isActive() || !of_Shaders_isShadowPass()) {
             return;
         }
 

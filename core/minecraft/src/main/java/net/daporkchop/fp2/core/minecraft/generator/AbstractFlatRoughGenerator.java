@@ -93,11 +93,15 @@ public abstract class AbstractFlatRoughGenerator extends AbstractRoughVoxelGener
             }
         }
 
+        if (layers.isEmpty()) {
+            return new Int2ObjectAVLTreeMap<>();
+        }
+
         //add extra air layers so that all Y values from Integer.MIN_VALUE to Integer.MAX_VALUE are covered
         if (layers.get(0).minY > Integer.MIN_VALUE) {
             layers.add(0, new Layer(Integer.MIN_VALUE, layers.get(0).minY, 0, 0));
         }
-        if (layers.get(layers.size() - 1).minY < Integer.MAX_VALUE) {
+        if (layers.get(layers.size() - 1).maxY < Integer.MAX_VALUE) {
             layers.add(new Layer(layers.get(layers.size() - 1).maxY, Integer.MAX_VALUE, 0, 0));
         }
 

@@ -90,11 +90,14 @@ public class Tile implements IReusablePersistent {
         public void load(@NonNull Tile tile, @NonNull DataIn in) throws IOException {
             tile.reset();
 
-            int count = tile.count = in.readIntLE();
+            int count = in.readIntLE();
+            checkArg(count >= 0 && count <= ENTRY_COUNT, "invalid tile entry count: %d", count);
+            tile.count = count;
 
             long addr = tile.addr + INDEX_SIZE;
             for (int i = 0; i < count; i++) { //copy data
                 int pos = in.readUnsignedShortLE();
+                checkArg(pos < ENTRY_COUNT, "invalid tile entry pos: %d", pos);
 
                 PUnsafe.putShort(tile.addr + pos * 2L, (short) i); //put data slot into index
 
@@ -108,17 +111,9 @@ public class Tile implements IReusablePersistent {
 
         @Override
         public void store(@NonNull Tile tile, @NonNull DataOut out) throws IOException {
-            //first pass: determine number of set voxels for length prefix
-            //TODO: modify tile data format so that we don't need a length prefix
-            int count = 0;
-            for (int i = 0; i < ENTRY_COUNT; i++) { //iterate through the index and search for set voxels
-                int index = PUnsafe.getShort(tile.addr + i * 2L);
-                if (index >= 0) { //voxel is set
-                    count++;
-                }
-            }
+            int count = tile.count;
 
-            //second pass: actually write data
+            //write data
             out.writeIntLE(count);
             for (int i = 0; i < ENTRY_COUNT; i++) { //iterate through the index and search for set voxels
                 int index = PUnsafe.getShort(tile.addr + i * 2L);
@@ -270,11 +265,14 @@ public class Tile implements IReusablePersistent {
     public void read(@NonNull ByteBuf src) {
         this.reset();
 
-        int count = this.count = src.readIntLE();
+        int count = src.readIntLE();
+        checkArg(count >= 0 && count <= ENTRY_COUNT, "invalid tile entry count: %d", count);
+        this.count = count;
 
         long addr = this.addr + INDEX_SIZE;
         for (int i = 0; i < count; i++) { //copy data
-            int pos = src.readShortLE();
+            int pos = src.readUnsignedShortLE();
+            checkArg(pos < ENTRY_COUNT, "invalid tile entry pos: %d", pos);
             PUnsafe.putShort(this.addr + pos * 2L, (short) i); //put data slot into index
 
             PUnsafe.putChar(addr, (char) pos); //prefix data with pos

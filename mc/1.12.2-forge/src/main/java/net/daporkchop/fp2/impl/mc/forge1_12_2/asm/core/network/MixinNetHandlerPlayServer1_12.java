@@ -44,7 +44,7 @@ public abstract class MixinNetHandlerPlayServer1_12 implements IMixinNetHandlerP
     public abstract NetworkManager getNetworkManager();
 
     @Unique
-    protected FarPlayerServer1_12 fp2_farPlayerServer;
+    protected volatile FarPlayerServer1_12 fp2_farPlayerServer;
 
     @Override
     public FarPlayerServer1_12 fp2_farPlayerServer() {

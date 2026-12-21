@@ -66,7 +66,7 @@ bool isVanillaRenderableLevel0(in ivec3 chunkPos) {
     uint idx = (offsetPos.x * tableSize.y + offsetPos.y) * tableSize.z + offsetPos.z;
 
     //extract the bit at the given index
-    return (b_VanillaRenderability.flags[idx >> 5u] & (1u << idx)) != 0u;
+    return (b_VanillaRenderability.flags[idx >> 5u] & (1u << (idx & 31u))) != 0u;
 }
 
 bool isVanillaRenderableTile(in ivec4 tilePos) {

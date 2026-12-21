@@ -54,6 +54,9 @@ import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.AnvilChunkLoader;
 import net.minecraft.world.gen.ChunkProviderServer;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.world.ChunkEvent;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -78,6 +81,26 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
         super(level, 4);
         this.mcWorld = (WorldServer) level.implLevel();
         this.chunkLoader = (AnvilChunkLoader) this.mcWorld.getChunkProvider().chunkLoader;
+        MinecraftForge.EVENT_BUS.register(this);
+    }
+
+    @Override
+    public void close() {
+        MinecraftForge.EVENT_BUS.unregister(this);
+        super.close();
+    }
+
+    @SubscribeEvent
+    public void onChunkUnload(ChunkEvent.Unload event) {
+        if (event.getWorld() == this.mcWorld) {
+            Chunk chunk = event.getChunk();
+            if (chunk != null) {
+                long packedPos = BinMath.packXY(chunk.x, chunk.z);
+                synchronized (this.syncedPopulatedMask) {
+                    this.syncedPopulatedMask.remove(packedPos);
+                }
+            }
+        }
     }
 
     private static boolean isLoadedPopulated(@NonNull ChunkProviderServer provider, int cx, int cz) {

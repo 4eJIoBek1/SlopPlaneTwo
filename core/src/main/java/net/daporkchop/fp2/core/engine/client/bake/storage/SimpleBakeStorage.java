@@ -164,8 +164,8 @@ public final class SimpleBakeStorage<VertexType extends AttributeStruct> extends
         long indexSize = this.indexFormat.size();
 
         return new Stats(
-                indexStats.allocatedSpace() / indexSize,
-                indexStats.totalSpace() / indexSize,
+                indexStats.allocatedSpace(),
+                indexStats.totalSpace(),
                 indexSize,
                 vertexStats.allocatedSpace(),
                 vertexStats.totalSpace(),

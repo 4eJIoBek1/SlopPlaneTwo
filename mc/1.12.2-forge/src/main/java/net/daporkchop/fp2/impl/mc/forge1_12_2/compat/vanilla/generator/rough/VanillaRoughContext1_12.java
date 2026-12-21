@@ -286,7 +286,12 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         this.heights = new double[this.size * this.size];
         this.variations = new double[this.size * this.size];
         this.depthShaped = new double[this.size * this.size];
+        this.surfaceNoiseCache = new double[this.size * this.size];
+        this.surfaceNoiseValid = new boolean[this.size * this.size];
     }
+
+    private final double[] surfaceNoiseCache;
+    private final boolean[] surfaceNoiseValid;
 
     /**
      * Initializes this context at the given position.
@@ -303,6 +308,7 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         this.baseX = baseX;
         this.baseZ = baseZ;
         this.level = level;
+        Arrays.fill(this.surfaceNoiseValid, false);
 
         int hStep = 1 << level;
         int spanBlocks = (this.size - 1) * hStep;
@@ -887,6 +893,24 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
      * Samples vanilla's 2D surface noise at {@code (blockX, blockZ)} for mutating biome surface blocks.
      */
     public double sampleSurfaceNoise(int blockX, int blockZ) {
+        int dx = blockX - this.baseX;
+        int dz = blockZ - this.baseZ;
+        int mask = (1 << this.level) - 1;
+        if ((dx & mask) == 0 && (dz & mask) == 0) {
+            int lx = dx >> this.level;
+            int lz = dz >> this.level;
+            if (lx >= 0 && lx < this.size && lz >= 0 && lz < this.size) {
+                int idx = lx * this.size + lz;
+                if (this.surfaceNoiseValid[idx]) {
+                    return this.surfaceNoiseCache[idx];
+                }
+                this.surfaceNoise.getRegion(this.singleSurfaceNoise, blockX, blockZ, 1, 1, 0.0625d, 0.0625d, 1.0d);
+                double val = this.singleSurfaceNoise[0];
+                this.surfaceNoiseCache[idx] = val;
+                this.surfaceNoiseValid[idx] = true;
+                return val;
+            }
+        }
         this.surfaceNoise.getRegion(this.singleSurfaceNoise, blockX, blockZ, 1, 1, 0.0625d, 0.0625d, 1.0d);
         return this.singleSurfaceNoise[0];
     }
@@ -1127,7 +1151,6 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         int lastNy = rny - 1;
         double[] regDens = this.regionDensity = ensureCapacity(this.regionDensity, rnx * rnz * rny);
         double[] nodeHeights = this.regionNodeHeights = ensureCapacity(this.regionNodeHeights, rnx * rnz);
-        boolean cacheIntoSurf = this.regionHStride == 1;
         int maxSolidNy = -1;
         int minAirNy = rny;
 
@@ -1139,7 +1162,6 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
         double[] depths = this.depthShaped;
 
         for (int nx = 0; nx < rnx; nx++) {
-            int gx = this.regionGX0 + nx;
             int rowOff = nx * rnz;
             for (int nz = 0; nz < rnz; nz++) {
                 int colIdx = rowOff + nz;
@@ -1180,13 +1202,6 @@ public class VanillaRoughContext1_12 implements CQRTerrainAccess1_12 {
                     h = (highestSolid + t) * GTV_SIZE;
                 }
                 nodeHeights[colIdx] = h;
-                if (cacheIntoSurf) {
-                    int gz = this.regionGZ0 + nz;
-                    int slot = (gx & SURF_CACHE_SIDE_MASK) | ((gz & SURF_CACHE_SIDE_MASK) << 6);
-                    this.surfCacheKeys[slot] = (((long) gx) << 32) | (gz & 0xFFFFFFFFL);
-                    this.surfCacheValid[slot] = true;
-                    this.surfCacheVals[slot] = h;
-                }
             }
         }
         this.regionMaxSolidNodeY = maxSolidNy;

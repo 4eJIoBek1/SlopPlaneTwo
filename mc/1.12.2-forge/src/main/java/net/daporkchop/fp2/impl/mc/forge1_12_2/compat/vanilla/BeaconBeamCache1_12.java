@@ -55,8 +55,10 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Compact per-dimension cache of active beacons and their colored beam segments, populated when chunks are loaded,
@@ -67,6 +69,11 @@ public final class BeaconBeamCache1_12 {
 
     private static final int FILE_MAGIC = 0x46503242; // "FP2B"
     private static final int FILE_VERSION = 1;
+    private static final int MAX_PERSISTED_CHUNKS = 1_000_000;
+    private static final int MAX_PERSISTED_ENTRIES_PER_CHUNK = 4096;
+    private static final int MAX_PERSISTED_SEGMENTS = 256;
+
+    private static final AtomicLong NEXT_EPOCH = new AtomicLong(0L);
 
     public static final class BeamSegment {
         public final float r;
@@ -127,9 +134,14 @@ public final class BeaconBeamCache1_12 {
     }
 
     public static final class DimensionBeacons {
+        final long epoch = NEXT_EPOCH.incrementAndGet();
+        final Object chunkLock = new Object();
         final ConcurrentHashMap<Long, List<BeaconEntry>> byChunk = new ConcurrentHashMap<>();
+        final Set<Long> loadedServerChunks = ConcurrentHashMap.newKeySet();
         final AtomicBoolean dirty = new AtomicBoolean(false);
         volatile Path saveFile;
+        volatile WorldServer serverWorld;
+        volatile boolean unloaded;
 
         public Collection<List<BeaconEntry>> allChunkEntries() {
             return this.byChunk.values();
@@ -150,6 +162,16 @@ public final class BeaconBeamCache1_12 {
                 if (!entries.equals(prev)) {
                     this.dirty.set(true);
                 }
+            }
+        }
+
+        void updateChunkFromNBT(int cx, int cz, List<BeaconEntry> entries) {
+            long key = ChunkPos.asLong(cx, cz);
+            synchronized (this.chunkLock) {
+                if (this.unloaded || this.loadedServerChunks.contains(key)) {
+                    return;
+                }
+                this.updateChunk(cx, cz, entries);
             }
         }
     }
@@ -174,6 +196,17 @@ public final class BeaconBeamCache1_12 {
         if (nbt == null || !nbt.hasKey("Level", 10)) {
             return;
         }
+        int dimId = world.provider.getDimension();
+        DimensionBeacons dim = DIMENSIONS.get(dimId);
+        if (dim == null || dim.unloaded || dim.serverWorld != world) {
+            return;
+        }
+        long epoch = dim.epoch;
+        long chunkKey = ChunkPos.asLong(chunk.x, chunk.z);
+        if (dim.loadedServerChunks.contains(chunkKey)) {
+            return;
+        }
+
         NBTTagCompound levelTag = nbt.getCompoundTag("Level");
         List<BeaconEntry> found = null;
         if (levelTag.hasKey("TileEntities", 9)) {
@@ -206,17 +239,21 @@ public final class BeaconBeamCache1_12 {
             }
         }
 
-        int dimId = world.provider.getDimension();
-        DimensionBeacons dim = found != null ? getOrCreateDimension(dimId) : DIMENSIONS.get(dimId);
-        if (dim != null) {
-            dim.updateChunk(chunk.x, chunk.z, found);
+        DimensionBeacons current = DIMENSIONS.get(dimId);
+        if (current != dim || current.unloaded || current.epoch != epoch || current.serverWorld != world) {
+            return;
         }
+        dim.updateChunkFromNBT(chunk.x, chunk.z, found);
     }
 
     /**
      * Scans a live loaded chunk for active {@link TileEntityBeacon}s and updates its cache entry.
      */
     public static void scanLoadedChunk(@NonNull World world, @NonNull Chunk chunk) {
+        scanLoadedChunkInternal(world, chunk, null);
+    }
+
+    private static void scanLoadedChunkInternal(@NonNull World world, @NonNull Chunk chunk, DimensionBeacons targetDim) {
         Map<BlockPos, TileEntity> teMap = chunk.getTileEntityMap();
         List<BeaconEntry> found = null;
         boolean hasUncertainBeacon = false;
@@ -256,9 +293,12 @@ public final class BeaconBeamCache1_12 {
             return;
         }
 
-        int dimId = world.provider.getDimension();
-        DimensionBeacons dim = found != null ? getOrCreateDimension(dimId) : DIMENSIONS.get(dimId);
-        if (dim != null) {
+        DimensionBeacons dim = targetDim;
+        if (dim == null) {
+            int dimId = world.provider.getDimension();
+            dim = found != null ? getOrCreateDimension(dimId) : DIMENSIONS.get(dimId);
+        }
+        if (dim != null && !dim.unloaded) {
             dim.updateChunk(chunk.x, chunk.z, found);
         }
     }
@@ -443,15 +483,27 @@ public final class BeaconBeamCache1_12 {
                 return;
             }
             int chunkCount = in.readInt();
+            if (chunkCount < 0 || chunkCount > MAX_PERSISTED_CHUNKS) {
+                FP2Core.fp2().log().warn("Ignoring corrupt FP2 beacon cache %s (invalid chunkCount=%d)", file, chunkCount);
+                return;
+            }
             for (int c = 0; c < chunkCount; c++) {
                 long ck = in.readLong();
                 int entryCount = in.readInt();
+                if (entryCount < 0 || entryCount > MAX_PERSISTED_ENTRIES_PER_CHUNK) {
+                    FP2Core.fp2().log().warn("Ignoring corrupt FP2 beacon cache %s (invalid entryCount=%d)", file, entryCount);
+                    return;
+                }
                 List<BeaconEntry> list = new ArrayList<>(entryCount);
                 for (int e = 0; e < entryCount; e++) {
                     int x = in.readInt();
                     int y = in.readInt();
                     int z = in.readInt();
                     int segCount = in.readInt();
+                    if (segCount < 0 || segCount > MAX_PERSISTED_SEGMENTS) {
+                        FP2Core.fp2().log().warn("Ignoring corrupt FP2 beacon cache %s (invalid segCount=%d)", file, segCount);
+                        return;
+                    }
                     BeamSegment[] segs = new BeamSegment[segCount];
                     for (int s = 0; s < segCount; s++) {
                         float r = in.readFloat();
@@ -466,7 +518,7 @@ public final class BeaconBeamCache1_12 {
                     dim.byChunk.putIfAbsent(ck, list);
                 }
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             FP2Core.fp2().log().warn("Failed to load FP2 beacon cache from %s", e, file);
         }
     }
@@ -519,11 +571,18 @@ public final class BeaconBeamCache1_12 {
         if (world instanceof WorldServer) {
             WorldServer ws = (WorldServer) world;
             int dimId = ws.provider.getDimension();
-            DimensionBeacons dim = getOrCreateDimension(dimId);
+            DimensionBeacons dim = new DimensionBeacons();
+            dim.serverWorld = ws;
             Path file = resolveSaveFile(ws);
             dim.saveFile = file;
             if (file != null) {
                 loadFromDisk(dim, file);
+            }
+            DimensionBeacons prev = DIMENSIONS.put(dimId, dim);
+            if (prev != null) {
+                synchronized (prev.chunkLock) {
+                    prev.unloaded = true;
+                }
             }
         }
     }
@@ -533,7 +592,7 @@ public final class BeaconBeamCache1_12 {
         World world = event.getWorld();
         if (world instanceof WorldServer) {
             DimensionBeacons dim = DIMENSIONS.get(world.provider.getDimension());
-            if (dim != null) {
+            if (dim != null && dim.serverWorld == world) {
                 saveToDisk(dim);
             }
         }
@@ -548,10 +607,18 @@ public final class BeaconBeamCache1_12 {
             return;
         }
         if (world instanceof WorldServer) {
-            saveToDisk(dim);
-            DIMENSIONS.remove(dimId, dim);
-        } else if (dim.saveFile == null) {
+            if (dim.serverWorld == world) {
+                synchronized (dim.chunkLock) {
+                    dim.unloaded = true;
+                }
+                saveToDisk(dim);
+                DIMENSIONS.remove(dimId, dim);
+            }
+        } else if (dim.serverWorld == null && dim.saveFile == null) {
             // Client-only (multiplayer): clear cached beacons when leaving the dimension/server
+            synchronized (dim.chunkLock) {
+                dim.unloaded = true;
+            }
             DIMENSIONS.remove(dimId, dim);
         }
     }
@@ -560,8 +627,27 @@ public final class BeaconBeamCache1_12 {
     public void onChunkLoad(ChunkEvent.Load event) {
         World world = event.getWorld();
         Chunk chunk = event.getChunk();
-        if (world != null && chunk != null && !chunk.isEmpty()) {
-            scanLoadedChunk(world, chunk);
+        if (world == null || chunk == null || chunk.isEmpty()) {
+            return;
+        }
+        int dimId = world.provider.getDimension();
+        if (world instanceof WorldServer) {
+            DimensionBeacons dim = DIMENSIONS.get(dimId);
+            if (dim != null && dim.serverWorld == world) {
+                synchronized (dim.chunkLock) {
+                    if (dim.unloaded) {
+                        return;
+                    }
+                    dim.loadedServerChunks.add(ChunkPos.asLong(chunk.x, chunk.z));
+                    scanLoadedChunkInternal(world, chunk, dim);
+                }
+            }
+        } else {
+            // Client world: only scan on chunk events in multiplayer (when no local WorldServer owns this dimension)
+            DimensionBeacons dim = DIMENSIONS.get(dimId);
+            if (dim == null || dim.serverWorld == null) {
+                scanLoadedChunk(world, chunk);
+            }
         }
     }
 
@@ -570,8 +656,26 @@ public final class BeaconBeamCache1_12 {
         // Refresh one final time before unloading so any in-chunk changes are captured
         World world = event.getWorld();
         Chunk chunk = event.getChunk();
-        if (world != null && chunk != null && !chunk.isEmpty()) {
-            scanLoadedChunk(world, chunk);
+        if (world == null || chunk == null || chunk.isEmpty()) {
+            return;
+        }
+        int dimId = world.provider.getDimension();
+        if (world instanceof WorldServer) {
+            DimensionBeacons dim = DIMENSIONS.get(dimId);
+            if (dim != null && dim.serverWorld == world) {
+                synchronized (dim.chunkLock) {
+                    if (dim.unloaded) {
+                        return;
+                    }
+                    scanLoadedChunkInternal(world, chunk, dim);
+                    dim.loadedServerChunks.remove(ChunkPos.asLong(chunk.x, chunk.z));
+                }
+            }
+        } else {
+            DimensionBeacons dim = DIMENSIONS.get(dimId);
+            if (dim == null || dim.serverWorld == null) {
+                scanLoadedChunk(world, chunk);
+            }
         }
     }
 }
