@@ -646,7 +646,7 @@ public abstract class AbstractDualContouringRoughVoxelGenerator<PARAM> extends A
             }
         }
 
-        tile.extra(0L); //TODO: compute neighbor connections
+        tile.extra(0L); // currently unused
     }
 
     protected abstract int getFaceState(int blockX, int blockY, int blockZ, int level, double nx, double ny, double nz, double density0, double density1, int edge, int layer, PARAM param);

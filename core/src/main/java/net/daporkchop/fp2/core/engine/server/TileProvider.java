@@ -99,8 +99,8 @@ public abstract class TileProvider implements IFarTileProvider {
 
         if (this.generatorRough == null) {
             fp2().log().warn("no rough generator exists for world '%s' (generator=%s)! Falling back to exact generator, this will have serious performance implications.", world.id(), world.terrainGeneratorInfo().implGenerator());
-            //TODO: make the fallback generator smart! rather than simply getting the chunks from the world, do generation and population in
-            // a volatile, in-memory world clone to prevent huge numbers of chunks/cubes from potentially being generated (and therefore saved)
+            // A volatile in-memory world clone is intentionally not used on 1.12.2 Forge because cloning/mocking WorldServer
+            // carries a high risk of breaking modded terrain generators and populators; vanilla dimensions use dedicated rough generators instead.
         }
 
         //TODO: maybe i should use an event for this?

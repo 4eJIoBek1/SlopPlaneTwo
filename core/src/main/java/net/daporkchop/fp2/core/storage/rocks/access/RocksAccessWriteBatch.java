@@ -36,7 +36,7 @@ import static net.daporkchop.fp2.core.storage.rocks.RocksStorage.*;
  *
  * @author DaPorkchop_
  */
-//TODO: rocksdbjni doesn't provide any versions of deleteRange which take ByteBuffer for the key parameters
+// Note: rocksdbjni limitation — WriteBatch does not expose ByteBuffer overloads for deleteRange, so callers must fall back to byte[] keys.
 public class RocksAccessWriteBatch extends WriteBatch implements FStorageWriteAccess, ArrayOnlyFStorageWriteAccess {
     @Override
     public void put(@NonNull FStorageColumn column, @NonNull byte[] key, @NonNull byte[] value) throws FStorageException {

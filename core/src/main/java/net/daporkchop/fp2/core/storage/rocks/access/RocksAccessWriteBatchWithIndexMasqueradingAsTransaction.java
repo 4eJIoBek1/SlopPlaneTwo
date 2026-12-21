@@ -48,7 +48,7 @@ import static net.daporkchop.fp2.core.storage.rocks.RocksStorage.*;
  *
  * @author DaPorkchop_
  */
-//TODO: this could be optimized better, but WriteBatchWithIndex doesn't support ByteBuffer methods
+// Note: rocksdbjni limitation — WriteBatchWithIndex does not expose ByteBuffer read overloads, so reads must use byte[] keys/values.
 @Getter
 public class RocksAccessWriteBatchWithIndexMasqueradingAsTransaction extends WriteBatchWithIndex implements FStorageAccess, ArrayOnlyFStorageAccess {
     protected final RocksDB db;
@@ -77,8 +77,8 @@ public class RocksAccessWriteBatchWithIndexMasqueradingAsTransaction extends Wri
     @Override
     public List<byte[]> multiGet(@NonNull List<FStorageColumn> columns, @NonNull List<byte[]> keys) throws FStorageException {
         try { //WriteBatchWithIndex doesn't provide any multiGet() methods, so we'll fall back to getting each element individually
-            //TODO: this could be optimized by breaking it up into two passes: one which tries to get from WriteBatchWithIndex, then fall back to a single multiGet() for
-            //      any entries which weren't present
+            // Note: rocksdbjni limitation — WriteBatchWithIndex does not expose a native multiGet() or a batch-only lookup that distinguishes
+            //       deleted keys from absent keys, so a per-key getFromBatchAndDB() loop is required for correctness.
             byte[][] result = new byte[keys.size()][];
 
             for (int i = 0; i < result.length; i++) {

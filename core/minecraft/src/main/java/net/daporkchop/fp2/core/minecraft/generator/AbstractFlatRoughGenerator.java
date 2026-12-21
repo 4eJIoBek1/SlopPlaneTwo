@@ -124,7 +124,53 @@ public abstract class AbstractFlatRoughGenerator extends AbstractRoughVoxelGener
             }
         }
 
-        //TODO: spread block light
+        //spread block light downwards (computing light from above and from the layer itself)
+        for (int blockLight = 0, i = layers.size() - 1; i >= 0; i--) {
+            Layer layer = layers.get(i);
+
+            layer.incomingBlockLightFromAbove = blockLight;
+
+            byte packedLightAttrs = this.extendedStateRegistryData().packedLightAttrs(layer.state);
+            int opacity = Math.max(BlockLevelConstants.unpackLightOpacity(packedLightAttrs), 1);
+            int emission = BlockLevelConstants.unpackLightEmission(packedLightAttrs);
+
+            //block light at the topmost block of this layer (directly below layers.get(i + 1))
+            int topBlockLight = Math.max(emission, blockLight - opacity);
+            if (i + 1 < layers.size()) {
+                layers.get(i + 1).incomingBlockLightFromBelow = topBlockLight;
+            }
+
+            //block light at the bottommost block of this layer after propagating through its full height
+            long height = layer.height();
+            if (height > 0L) {
+                int decay = (int) (Math.min(height, BlockLevelConstants.MAX_LIGHT) * opacity);
+                blockLight = Math.max(emission, blockLight - decay);
+            }
+        }
+
+        //spread block light upwards and merge with the downward pass
+        for (int blockLight = 0, i = 0; i < layers.size(); i++) {
+            Layer layer = layers.get(i);
+
+            layer.incomingBlockLightFromBelow = Math.max(layer.incomingBlockLightFromBelow, blockLight);
+
+            byte packedLightAttrs = this.extendedStateRegistryData().packedLightAttrs(layer.state);
+            int opacity = Math.max(BlockLevelConstants.unpackLightOpacity(packedLightAttrs), 1);
+            int emission = BlockLevelConstants.unpackLightEmission(packedLightAttrs);
+
+            //block light at the bottommost block of this layer (directly above layers.get(i - 1))
+            int bottomBlockLight = Math.max(emission, blockLight - opacity);
+            if (i > 0) {
+                layers.get(i - 1).incomingBlockLightFromAbove = Math.max(layers.get(i - 1).incomingBlockLightFromAbove, bottomBlockLight);
+            }
+
+            //block light at the topmost block of this layer after propagating through its full height
+            long height = layer.height();
+            if (height > 0L) {
+                int decay = (int) (Math.min(height, BlockLevelConstants.MAX_LIGHT) * opacity);
+                blockLight = Math.max(emission, blockLight - decay);
+            }
+        }
 
         Int2ObjectSortedMap<TileData> result = new Int2ObjectAVLTreeMap<>();
         for (int i = 1; i < layers.size(); i++) {

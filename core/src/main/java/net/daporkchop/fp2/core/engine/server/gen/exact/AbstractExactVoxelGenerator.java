@@ -208,7 +208,7 @@ public abstract class AbstractExactVoxelGenerator extends AbstractVoxelGenerator
                 }
             }
 
-            //TODO: compute neighbor connections
+            // tile.extra is currently unused
             tile.extra(0L);
         } finally {
             //release all buffers

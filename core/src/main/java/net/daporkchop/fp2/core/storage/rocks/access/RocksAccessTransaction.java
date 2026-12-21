@@ -45,7 +45,7 @@ import static net.daporkchop.fp2.core.storage.rocks.RocksStorage.*;
  *
  * @author DaPorkchop_
  */
-//TODO: this will be able to be optimized much better once https://github.com/facebook/rocksdb/pull/10163 is merged
+// Note: rocksdbjni limitation — Transaction lacks direct ByteBuffer overloads (upstream facebook/rocksdb#10163), so array-based access is required here.
 @Getter
 public class RocksAccessTransaction implements FStorageAccess, ArrayOnlyFStorageAccess, AutoCloseable {
     protected final Transaction transaction;

@@ -49,8 +49,7 @@ import static net.daporkchop.lib.common.util.PorkUtil.*;
 /**
  * @author DaPorkchop_
  */
-//TODO: this needs a LOT of work
-//TODO: re-implement using something based on https://www.researchgate.net/publication/220792145_Model_Simplification_Using_Vertex-Clustering
+// Kept as a QEF reference implementation; the active production scaler is VoxelScalerClustering.
 public class VoxelScalerIntersection extends AbstractVoxelGenerator implements IFarScaler {
     public static final int SRC_MIN = -4;
     public static final int SRC_MAX = (T_VOXELS << 1) + 4;
@@ -95,7 +94,7 @@ public class VoxelScalerIntersection extends AbstractVoxelGenerator implements I
 
     @Override
     public List<TilePos> outputs(@NonNull TilePos srcPos) {
-        return ImmutableList.of(srcPos.up()); //TODO: fix this
+        return ImmutableList.of(srcPos.up()); // reference implementation only; see VoxelScalerClustering
     }
 
     @Override

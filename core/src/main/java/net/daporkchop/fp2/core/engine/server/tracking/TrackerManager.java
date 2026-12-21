@@ -547,11 +547,6 @@ public final class TrackerManager implements FTileStorage.Listener, AutoCloseabl
         }
 
         protected void checkDirty(@NonNull ITileHandle handle) {
-            if (false) { //TODO: re-enable updates
-                //TODO: figure out why i had this disabled
-                return;
-            }
-
             if (this.updateFuture != null && this.updateFuture.isDone()) { //an update was previously pending and has been completed
                 this.updateFuture = null;
             }

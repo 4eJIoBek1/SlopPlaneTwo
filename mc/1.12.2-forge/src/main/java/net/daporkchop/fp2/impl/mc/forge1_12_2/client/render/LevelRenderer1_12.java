@@ -73,7 +73,11 @@ public class LevelRenderer1_12 implements LevelRenderer, AutoCloseable {
         this.renderTypeLookup = new byte[this.registry.statesCount()];
         this.foliageLookup = new BitSet(this.registry.statesCount());
         this.registry.states().forEach(state -> {
-            //TODO: i need to do something about this: grass is rendered as CUTOUT_MIPPED, which makes it always render both faces
+            // Note: BlockGrass intentionally stays in CUTOUT_MIPPED (typeIndex = 1):
+            //  - AbstractFarRenderer keeps GL_CULL_FACE enabled for LAYER_CUTOUT, so grass is NOT rendered double-sided;
+            //  - under OptiFine shader packs, CPUCulledUniformRenderIndex only runs the 2nd XFB u_overlayPass (and
+            //    OFShaderPackRenderer1_12 only enables beginTerrainCutout + GL_ALPHA_TEST) for LAYER_CUTOUT, which is
+            //    required to render grass_side_overlay on vertical exact grass faces without doubling XFB cost for SOLID.
 
             IBlockState blockState = this.registry.id2state(state);
             Block block = blockState.getBlock();

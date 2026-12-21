@@ -57,11 +57,8 @@ public class ClientContext implements IFarClientContext {
     }
 
     private AbstractFarRenderer renderer0(AbstractFarRenderer old, @NonNull FP2Config config) {
-        /*if (OFHelper.of_Config_isShaders()) {
-            return old; //TODO: transform feedback renderer
-        } else {*/
+        // Shader packs are handled via OFShaderPackRenderer1_12 / XFB inside ShaderMultidraw.
         return old instanceof AbstractFarRenderer.ShaderMultidraw ? old : new AbstractFarRenderer.ShaderMultidraw(this);
-        //}
     }
 
     @Override
