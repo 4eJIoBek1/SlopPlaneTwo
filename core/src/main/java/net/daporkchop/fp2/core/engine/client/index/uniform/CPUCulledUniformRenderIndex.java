@@ -274,9 +274,11 @@ public class CPUCulledUniformRenderIndex<VertexType extends AttributeStruct> ext
             return;
         }
 
-        //draw from the lowest detail level to the highest, so that the highest-detail tiles (which are drawn last) end up on top. fp2's regular
-        //  transparent pass usually enforces this using the stencil buffer, but that isn't available in the shader pack's g-buffers.
-        for (int level = drawableMask.maxLevelToDraw() - 1; level >= drawableMask.minLevelToDraw(); level--) {
+        //draw from the highest detail level to the lowest (minLevel -> maxLevel) so that paired with GL_LESS and depth writes, the highest-detail
+        //  tiles write their depth first and overlapping coarser LOD water fails the depth test instead of blending twice without a stencil buffer.
+        //  This keeps GL_BLEND enabled for proper water depth/absorption on packs like Chocapic13 V9 (which uses Fresnel alpha correction and
+        //  SRC_ALPHA, ONE_MINUS_SRC_ALPHA, ONE_MINUS_DST_ALPHA, ONE); faint sub-pixel seam lines may still be visible on Chocapic13 on close inspection.
+        for (int level = drawableMask.minLevelToDraw(); level < drawableMask.maxLevelToDraw(); level++) {
             if (!drawableMask.shouldDrawAnythingForLevelLayer(level, RenderConstants.LAYER_TRANSPARENT)) {
                 continue;
             }

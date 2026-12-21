@@ -682,6 +682,14 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
             return;
         }
 
+        //Capture the incoming blend state configured by vanilla + OptiFine's ProgramWater before statePreserverDraw resets fixed-function state.
+        //  Preserving the active blend state keeps proper water depth/absorption across packs (e.g. Chocapic13 V9, SEUS, BSL).
+        boolean waterBlendEnabled = this.gl.glIsEnabled(GL_BLEND);
+        int waterBlendSrcRgb = waterBlendEnabled ? this.gl.glGetInteger(GL_BLEND_SRC_RGB) : GL_SRC_ALPHA;
+        int waterBlendDstRgb = waterBlendEnabled ? this.gl.glGetInteger(GL_BLEND_DST_RGB) : GL_ONE_MINUS_SRC_ALPHA;
+        int waterBlendSrcAlpha = waterBlendEnabled ? this.gl.glGetInteger(GL_BLEND_SRC_ALPHA) : GL_ONE;
+        int waterBlendDstAlpha = waterBlendEnabled ? this.gl.glGetInteger(GL_BLEND_DST_ALPHA) : GL_ZERO;
+
         try (val ignored = this.statePreserverDraw.backup()) { //back up opengl state prior to rendering
             //the uniform buffers are restored to their previous values when the regular render pass ends, but the captured geometry still needs the camera
             //  state in order to compute camera-relative vertex positions. note that these binding points are the same ones used by preRender(). the camera
@@ -694,14 +702,17 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
 
             //fp2's state preserver resets the fixed-function state before drawing, which includes disabling depth testing, culling and blending.
             //  the translucent pass is drawn outside of the regular render pass, so it doesn't go through preRender() and has to set up the state it needs on its own.
-            //  On MC 1.12.2 + OptiFine G5, GL_BLEND is intentionally left disabled here: OptiFine's shader framebuffer (dfb) has no stencil buffer, so
-            //  overlapping water quads at LOD boundaries pass GL_LEQUAL and would be blended twice (causing visible bright bands in packs like Chocapic13 V9
-            //  that use Fresnel alpha correction and SRC_ALPHA, ONE_MINUS_SRC_ALPHA, ONE_MINUS_DST_ALPHA, ONE).
+            //  On MC 1.12.2 + OptiFine G5 (dfb has no stencil buffer), drawShaderPackWater() draws from highest detail to lowest (minLevel -> maxLevel)
+            //  with GL_LESS so overlapping water quads at LOD boundaries fail the depth test instead of blending twice.
             this.gl.glEnable(GL_DEPTH_TEST);
-            this.gl.glDepthFunc(this.fp2.client().renderManager().isReversedZSupportedAndActive() ? GL_GREATER : GL_LEQUAL);
+            this.gl.glDepthFunc(this.fp2.client().renderManager().isReversedZSupportedAndActive() ? GL_GREATER : GL_LESS);
             this.gl.glDepthMask(true);
             if (!FP2_DEBUG || this.fp2.globalConfig().debug().backfaceCulling()) {
                 this.gl.glEnable(GL_CULL_FACE);
+            }
+            if (waterBlendEnabled) {
+                this.gl.glEnable(GL_BLEND);
+                this.gl.glBlendFuncSeparate(waterBlendSrcRgb, waterBlendDstRgb, waterBlendSrcAlpha, waterBlendDstAlpha);
             }
 
             //bind the block texture UVs, which are used to look up the texture coordinates of the block face each vertex belongs to
