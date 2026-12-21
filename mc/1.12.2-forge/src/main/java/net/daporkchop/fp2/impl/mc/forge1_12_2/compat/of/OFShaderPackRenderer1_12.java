@@ -106,17 +106,20 @@ public final class OFShaderPackRenderer1_12 implements ShaderPackCompat.Renderer
             //  already ProgramShadow, so calling endTerrain()/beginTerrain*() would be a no-op and leave FP2's shader bound.
             int shadowProgram = of_Shaders_programShadowId();
             GL20.glUseProgram(Math.max(shadowProgram, 0));
-        } else {
-            //OptiFine caches the currently active program. As FP2 binds its own shader programs for drawing, OptiFine's cache thinks that its terrain
-            //  program is still active, which would cause the "begin" call below to do nothing! Switching to a different program first makes OptiFine
-            //  actually bind the terrain program again. Note that the program which was bound before is restored after each transform feedback capture,
-            //  so the cache is consistent again by the time this returns.
-            of_ShadersRender_endTerrain();
-
+        } else if (of_Shaders_activeProgram() != of_Shaders_programTerrain()) {
+            //OptiFine is not currently on ProgramTerrain: switch to it once so activeProgram, drawBuffers, alpha/blend locks and all uniforms are updated.
             if (pass == RenderConstants.LAYER_CUTOUT || pass == RenderConstants.LAYER_TRANSPARENT) {
                 of_ShadersRender_beginTerrainCutout();
             } else {
                 of_ShadersRender_beginTerrainSolid();
+            }
+        } else {
+            //OptiFine's cache is already on ProgramTerrain (both beginTerrainSolid and beginTerrainCutout use ProgramTerrain, with drawBuffers and all
+            //  per-frame/custom uniforms already configured on it). FP2's StatePreserver / blockShaderProgram only unbound the GL program, so bind it
+            //  directly instead of doing a redundant endTerrain() -> beginTerrain*() double-switch on every LOD level.
+            int terrainProgram = of_Shaders_programTerrainId();
+            if (terrainProgram > 0) {
+                GL20.glUseProgram(terrainProgram);
             }
         }
 

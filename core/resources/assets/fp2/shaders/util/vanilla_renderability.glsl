@@ -87,10 +87,14 @@ bool isVanillaRenderableTile(in ivec4 tilePos) {
         return false;
     }
 
-    for (int dx = 0; dx <= span; dx++) {
-        for (int dy = 0; dy <= span; dy++) {
-            for (int dz = 0; dz <= span; dz++) {
-                if (!isVanillaRenderableLevel0(baseChunk + ivec3(dx, dy, dz))) {
+    uint spanU = uint(span);
+    for (uint dx = 0u; dx <= spanU; dx++) {
+        uint xBase = (minOff.x + dx) * tableSize.y;
+        for (uint dy = 0u; dy <= spanU; dy++) {
+            uint xyBase = (xBase + minOff.y + dy) * tableSize.z + minOff.z;
+            for (uint dz = 0u; dz <= spanU; dz++) {
+                uint idx = xyBase + dz;
+                if ((b_VanillaRenderability.flags[idx >> 5u] & (1u << (idx & 31u))) == 0u) {
                     return false;
                 }
             }

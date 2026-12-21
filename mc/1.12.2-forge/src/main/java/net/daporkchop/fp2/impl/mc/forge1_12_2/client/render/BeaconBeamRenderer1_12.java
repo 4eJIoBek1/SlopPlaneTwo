@@ -20,7 +20,6 @@
 package net.daporkchop.fp2.impl.mc.forge1_12_2.client.render;
 
 import lombok.NonNull;
-import net.daporkchop.fp2.core.client.render.ShaderPackCompat;
 import net.daporkchop.fp2.core.config.FP2Config;
 import net.daporkchop.fp2.core.engine.api.ctx.IFarClientContext;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.BeaconBeamCache1_12;
@@ -36,6 +35,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityBeacon;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -43,6 +43,7 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 
 import java.util.List;
 
@@ -119,11 +120,19 @@ public final class BeaconBeamRenderer1_12 {
         double camY = viewEntity.lastTickPosY + (viewEntity.posY - viewEntity.lastTickPosY) * partialTicks;
         double camZ = viewEntity.lastTickPosZ + (viewEntity.posZ - viewEntity.lastTickPosZ) * partialTicks;
 
+        Vec3d lookVec = viewEntity.getLook((float) partialTicks);
+        double lookX = mc.gameSettings.thirdPersonView == 2 ? -lookVec.x : lookVec.x;
+        double lookY = mc.gameSettings.thirdPersonView == 2 ? -lookVec.y : lookVec.y;
+        double lookZ = mc.gameSettings.thirdPersonView == 2 ? -lookVec.z : lookVec.z;
+
         double totalWorldTime = (double) world.getTotalWorldTime() + partialTicks;
         double angle = totalWorldTime * 0.025d * -1.5d;
         double vScroll = MathHelper.frac(-totalWorldTime * 0.2d - (double) MathHelper.floor(-totalWorldTime * 0.1d));
 
-        boolean shaderPackActive = ShaderPackCompat.isActive();
+        //Use of_Config_isShaders() rather than ShaderPackCompat.isActive(): for "(internal)" ProgramBeaconBeam has id 0 so Shaders.useProgram()
+        //  returns early without side effects, while any pack that defines gbuffers_beaconbeam (even without gbuffers_terrain) is handled properly.
+        boolean shadersActive = of_Config_isShaders();
+        Object prevShaderProgram = null;
         boolean started = false;
         BlockPos.MutableBlockPos checkPos = new BlockPos.MutableBlockPos();
 
@@ -136,8 +145,14 @@ public final class BeaconBeamRenderer1_12 {
         boolean prevCull = false;
         boolean prevFog = false;
         boolean prevDepth = false;
+        boolean prevDepthMask = true;
         boolean prevBlend = false;
+        int prevBlendSrcRgb = GL11.GL_SRC_ALPHA;
+        int prevBlendDstRgb = GL11.GL_ONE_MINUS_SRC_ALPHA;
+        int prevBlendSrcAlpha = GL11.GL_ONE;
+        int prevBlendDstAlpha = GL11.GL_ZERO;
         boolean prevAlpha = false;
+        int prevTexture = 0;
 
         try {
             for (List<BeaconBeamCache1_12.BeaconEntry> chunkEntries : dim.allChunkEntries()) {
@@ -147,6 +162,18 @@ public final class BeaconBeamRenderer1_12 {
                     double dz = (entry.z + 0.5d) - camZ;
                     double horizMax = Math.max(Math.abs(dx), Math.abs(dz));
                     if (horizMax > maxDist) {
+                        continue;
+                    }
+
+                    //Cull beams whose entire vertical extent lies strictly behind the camera plane.
+                    int totalHeight = 0;
+                    for (BeaconBeamCache1_12.BeamSegment seg : entry.segments) {
+                        totalHeight += seg.height;
+                    }
+                    double dyBottom = entry.y - camY;
+                    double dyTop = (entry.y + totalHeight) - camY;
+                    double maxDot = dx * lookX + dz * lookZ + Math.max(dyBottom * lookY, dyTop * lookY);
+                    if (maxDot < -(8.0d + horizMax * 0.002d)) {
                         continue;
                     }
 
@@ -169,10 +196,17 @@ public final class BeaconBeamRenderer1_12 {
                         prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
                         prevFog = GL11.glIsEnabled(GL11.GL_FOG);
                         prevDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+                        prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
                         prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+                        prevBlendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+                        prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+                        prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+                        prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
                         prevAlpha = GL11.glIsEnabled(GL11.GL_ALPHA_TEST);
+                        prevTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
 
-                        if (shaderPackActive) {
+                        if (shadersActive) {
+                            prevShaderProgram = of_Shaders_activeProgram();
                             of_Shaders_beginBeacon();
                         }
                         mc.getTextureManager().bindTexture(TileEntityBeaconRenderer.TEXTURE_BEACON_BEAM);
@@ -215,7 +249,19 @@ public final class BeaconBeamRenderer1_12 {
             }
         } finally {
             if (started) {
+                //Restore OptiFine's previous shader program (typically ProgramWater) BEFORE restoring GlStateManager state,
+                //  so any alpha/blend lock from ProgramBeaconBeam is released first and ProgramWater's own lock (if any) is re-applied.
+                if (shadersActive) {
+                    if (prevShaderProgram != null) {
+                        of_Shaders_useProgram(prevShaderProgram);
+                    } else {
+                        of_Shaders_endBeacon();
+                    }
+                }
                 OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, prevLightmapX, prevLightmapY);
+                GlStateManager.bindTexture(prevTexture);
+                GlStateManager.depthMask(prevDepthMask);
+                GlStateManager.tryBlendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
                 if (prevAlpha) {
                     GlStateManager.enableAlpha();
                 } else {
@@ -245,9 +291,6 @@ public final class BeaconBeamRenderer1_12 {
                     GlStateManager.enableDepth();
                 } else {
                     GlStateManager.disableDepth();
-                }
-                if (shaderPackActive) {
-                    of_Shaders_endBeacon();
                 }
             }
         }

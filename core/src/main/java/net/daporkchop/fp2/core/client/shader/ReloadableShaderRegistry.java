@@ -74,6 +74,14 @@ public final class ReloadableShaderRegistry implements AutoCloseable {
     private final @NonNull ImmutableMap<Object, ReloadableShaderProgram<?>> programs;
 
     private transient Map<Identifier, byte[]> lastResourceHashes;
+    private long reloadCount;
+
+    /**
+     * @return the number of times this shader registry has been successfully reloaded
+     */
+    public long reloadCount() {
+        return this.reloadCount;
+    }
 
     /**
      * Gets the registered shader program with the given key.
@@ -266,6 +274,7 @@ public final class ReloadableShaderRegistry implements AutoCloseable {
                     reloadState.reloadableProgram.program = uncheckedCast(reloadState.newProgram);
                     reloadState.newProgram = null; //set the linked program in the reload state to null since the ownership has been transferred to the ReloadableShaderProgram instance
                 }
+                this.reloadCount++;
 
                 this.fp2.client().chat().success("§areloaded %d shader(s) in %.3fs", programCount, (System.nanoTime() - startTime) / (1000.0d * 1000.0d * 1000.0d));
 

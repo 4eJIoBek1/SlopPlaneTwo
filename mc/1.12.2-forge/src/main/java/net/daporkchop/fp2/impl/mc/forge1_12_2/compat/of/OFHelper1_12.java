@@ -108,9 +108,11 @@ public class OFHelper1_12 {
     private static final MethodHandle OF_SHADERS_ENDBEACON = !OF ? null : staticHandle("net.optifine.shaders.Shaders", void.class, "endBeacon");
 
     private static final Field OF_SHADERS_ISSHADOWPASS_FIELD = !OF ? null : field("net.optifine.shaders.Shaders", "isShadowPass");
+    private static final Field OF_SHADERS_ACTIVEPROGRAM_FIELD = !OF ? null : field("net.optifine.shaders.Shaders", "activeProgram");
     private static final Field OF_SHADERS_PROGRAMSHADOW_FIELD = !OF ? null : field("net.optifine.shaders.Shaders", "ProgramShadow");
     private static final Field OF_SHADERS_PROGRAMWATER_FIELD = !OF ? null : field("net.optifine.shaders.Shaders", "ProgramWater");
     private static final Field OF_SHADERS_PROGRAMTERRAIN_FIELD = !OF ? null : field("net.optifine.shaders.Shaders", "ProgramTerrain");
+    private static final MethodHandle OF_SHADERS_USEPROGRAM = !OF ? null : staticHandle("net.optifine.shaders.Shaders", void.class, "useProgram", "net.optifine.shaders.Program").asType(MethodType.methodType(void.class, Object.class));
     private static final Method OF_PROGRAM_GETID = !OF ? null : method("net.optifine.shaders.Program", "getId");
     private static final MethodHandle OF_BLOCKALIASES_GETBLOCKALIASID = !OF ? null : staticHandle("net.optifine.shaders.BlockAliases", int.class, "getBlockAliasId", int.class, int.class);
     private static final MethodHandle OF_SHADERS_ISOLDLIGHTING = !OF ? null : staticHandle("net.optifine.shaders.Shaders", boolean.class, "isOldLighting");
@@ -173,6 +175,44 @@ public class OFHelper1_12 {
     public static void of_Shaders_endBeacon() {
         if (OF && OF_SHADERS_ENDBEACON != null) {
             OF_SHADERS_ENDBEACON.invokeExact();
+        }
+    }
+
+    /**
+     * @return OptiFine's currently active {@code Program} object, or {@code null} if OptiFine isn't available
+     */
+    public static Object of_Shaders_activeProgram() {
+        if (!OF || OF_SHADERS_ACTIVEPROGRAM_FIELD == null) {
+            return null;
+        }
+        try {
+            return OF_SHADERS_ACTIVEPROGRAM_FIELD.get(null);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * @return OptiFine's {@code Shaders.ProgramTerrain} object, or {@code null} if OptiFine isn't available
+     */
+    public static Object of_Shaders_programTerrain() {
+        if (!OF || OF_SHADERS_PROGRAMTERRAIN_FIELD == null) {
+            return null;
+        }
+        try {
+            return OF_SHADERS_PROGRAMTERRAIN_FIELD.get(null);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * Switches OptiFine's active shader program via {@code Shaders.useProgram(Program)}.
+     */
+    @SneakyThrows(Throwable.class)
+    public static void of_Shaders_useProgram(Object program) {
+        if (OF && OF_SHADERS_USEPROGRAM != null && program != null) {
+            OF_SHADERS_USEPROGRAM.invokeExact(program);
         }
     }
 

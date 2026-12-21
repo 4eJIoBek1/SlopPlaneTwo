@@ -307,6 +307,9 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
     protected final StatePreserver statePreserverSelect;
     protected final StatePreserver statePreserverDraw;
 
+    private final CapturedShaderPrograms[][] cachedShaderPrograms = new CapturedShaderPrograms[FP2Config.Debug.DebugColorMode.values().length][DrawState.FogMode.values().length];
+    private long cachedShaderReloadCount = -1L;
+
     @SuppressWarnings("unchecked")
     public AbstractFarRenderer(@NonNull IFarClientContext context) {
         try {
@@ -449,12 +452,28 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
 
     private CapturedShaderPrograms captureShaderPrograms(@NonNull FP2Config.Debug.DebugColorMode debugColorMode, @NonNull DrawState.FogMode fogMode) {
         ReloadableShaderRegistry shaderRegistry = this.fp2.client().globalRenderer().shaderRegistry;
+        long reloadCount = shaderRegistry.reloadCount();
+        if (reloadCount != this.cachedShaderReloadCount) {
+            for (CapturedShaderPrograms[] row : this.cachedShaderPrograms) {
+                java.util.Arrays.fill(row, null);
+            }
+            this.cachedShaderReloadCount = reloadCount;
+        }
 
-        return new CapturedShaderPrograms(
+        int debugIdx = debugColorMode.ordinal();
+        int fogIdx = fogMode.ordinal();
+        CapturedShaderPrograms cached = this.cachedShaderPrograms[debugIdx][fogIdx];
+        if (cached != null) {
+            return cached;
+        }
+
+        CapturedShaderPrograms captured = new CapturedShaderPrograms(
                 shaderRegistry.<DrawShaderProgram>get(new DrawShaderVariant(debugColorMode, fogMode, this.tilePosTechnique, this.textureQuadsTechnique, false, false, false, this.supportsVanillaCoarseClip)).get(),
                 shaderRegistry.<DrawShaderProgram>get(new DrawShaderVariant(debugColorMode, fogMode, this.tilePosTechnique, this.textureQuadsTechnique, true, false, false, this.supportsVanillaCoarseClip)).get(),
                 shaderRegistry.<DrawShaderProgram>get(new DrawShaderVariant(debugColorMode, fogMode, this.tilePosTechnique, this.textureQuadsTechnique, false, true, false, this.supportsVanillaCoarseClip)).get(),
                 shaderRegistry.<DrawShaderProgram>get(new DrawShaderVariant(FP2Config.Debug.DebugColorMode.DISABLED, DrawState.FogMode.DISABLED, this.tilePosTechnique, this.textureQuadsTechnique, false, false, true, this.supportsVanillaCoarseClip)).get());
+        this.cachedShaderPrograms[debugIdx][fogIdx] = captured;
+        return captured;
     }
 
     /**
@@ -673,11 +692,17 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
                 this.levelRenderer.blockedTracker().bindGlBuffers(this.gl, RenderConstants.VANILLA_RENDERABILITY_UBO_BINDING, RenderConstants.VANILLA_RENDERABILITY_SSBO_BINDING);
             }
 
-            //fp2's state preserver resets the fixed-function state before drawing, which includes disabling depth testing. the translucent pass is drawn
-            //  outside of the regular render pass, so it doesn't go through preRender() and has to set up the state it needs on its own.
+            //fp2's state preserver resets the fixed-function state before drawing, which includes disabling depth testing, culling and blending.
+            //  the translucent pass is drawn outside of the regular render pass, so it doesn't go through preRender() and has to set up the state it needs on its own.
+            //  On MC 1.12.2 + OptiFine G5, GL_BLEND is intentionally left disabled here: OptiFine's shader framebuffer (dfb) has no stencil buffer, so
+            //  overlapping water quads at LOD boundaries pass GL_LEQUAL and would be blended twice (causing visible bright bands in packs like Chocapic13 V9
+            //  that use Fresnel alpha correction and SRC_ALPHA, ONE_MINUS_SRC_ALPHA, ONE_MINUS_DST_ALPHA, ONE).
             this.gl.glEnable(GL_DEPTH_TEST);
             this.gl.glDepthFunc(this.fp2.client().renderManager().isReversedZSupportedAndActive() ? GL_GREATER : GL_LEQUAL);
             this.gl.glDepthMask(true);
+            if (!FP2_DEBUG || this.fp2.globalConfig().debug().backfaceCulling()) {
+                this.gl.glEnable(GL_CULL_FACE);
+            }
 
             //bind the block texture UVs, which are used to look up the texture coordinates of the block face each vertex belongs to
             this.levelRenderer.textureUVs().gpuQuadLists().bind(this.gl);
