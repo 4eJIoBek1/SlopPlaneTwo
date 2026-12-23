@@ -19,8 +19,11 @@
 
 package net.daporkchop.fp2.impl.mc.forge1_12_2.compat.vanilla.exactfblocklevel;
 
+import it.unimi.dsi.fastutil.longs.AbstractLongComparator;
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrays;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -59,7 +62,6 @@ import net.minecraftforge.event.world.ChunkEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 
 import static net.daporkchop.fp2.core.FP2Core.*;
@@ -72,10 +74,18 @@ import static net.daporkchop.lib.common.util.PValidation.*;
  */
 public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlockLevelHolder<ChunkWithTileStates1_12> {
     private static final int MAX_CHUNKS_SYNCED_PER_PASS = 24;
+    private static final int MIN_SCAN_INTERVAL_TICKS = 5;
+    private static final int MAX_SCAN_INTERVAL_TICKS = 40;
+    private static final int LOAD_NUDGE_TICKS = 5;
 
     private final WorldServer mcWorld;
     private final AnvilChunkLoader chunkLoader;
     private final Long2ByteMap syncedPopulatedMask = new Long2ByteOpenHashMap();
+    private final LongArrayList pendingCandidates = new LongArrayList();
+    private int pendingIndex = 0;
+    private int scanIntervalTicks = MIN_SCAN_INTERVAL_TICKS;
+    private int ticksUntilNextScan = 0;
+    private volatile boolean chunkLoadNudge = false;
 
     public VanillaExactFBlockLevelHolder1_12(@NonNull FLevelServer1_12 level) {
         super(level, 4);
@@ -87,7 +97,19 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
     @Override
     public void close() {
         MinecraftForge.EVENT_BUS.unregister(this);
+        this.pendingCandidates.clear();
+        this.pendingIndex = 0;
         super.close();
+    }
+
+    @SubscribeEvent
+    public void onChunkLoad(ChunkEvent.Load event) {
+        if (event.getWorld() == this.mcWorld) {
+            Chunk chunk = event.getChunk();
+            if (chunk != null && !ValkyrienSkiesCompat1_12.isChunkInShipyard(chunk.x, chunk.z)) {
+                this.chunkLoadNudge = true;
+            }
+        }
     }
 
     @SubscribeEvent
@@ -137,21 +159,72 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
         }
     }
 
-    private static long minChunkDistSq(@NonNull Chunk chunk, @NonNull List<EntityPlayer> players) {
+    private static long minChunkDistSq(int cx, int cz, @NonNull List<EntityPlayer> players) {
         if (players.isEmpty()) {
             return 0L;
         }
         long best = Long.MAX_VALUE;
         for (int i = 0, n = players.size(); i < n; i++) {
             EntityPlayer player = players.get(i);
-            long dx = (long) chunk.x - (((int) Math.floor(player.posX)) >> 4);
-            long dz = (long) chunk.z - (((int) Math.floor(player.posZ)) >> 4);
+            long dx = (long) cx - (((int) Math.floor(player.posX)) >> 4);
+            long dz = (long) cz - (((int) Math.floor(player.posZ)) >> 4);
             long distSq = dx * dx + dz * dz;
             if (distSq < best) {
                 best = distSq;
             }
         }
         return best;
+    }
+
+    private void drainPendingCandidates(@NonNull ChunkProviderServer chunkProvider, boolean hasSkyLight, int height, boolean recheckLight) {
+        int synced = 0;
+        int size = this.pendingCandidates.size();
+        while (this.pendingIndex < size && synced < MAX_CHUNKS_SYNCED_PER_PASS) {
+            long packedPos = this.pendingCandidates.getLong(this.pendingIndex++);
+            int cx = BinMath.unpackX(packedPos);
+            int cz = BinMath.unpackY(packedPos);
+
+            // Read loadedChunks directly to avoid ChunkProviderServer#getLoadedChunk clearing unloadQueued
+            Chunk chunk = chunkProvider.loadedChunks.get(ChunkPos.asLong(cx, cz));
+            if (chunk == null || chunk.isEmpty() || !chunk.isTerrainPopulated()) {
+                continue;
+            }
+
+            byte popMask = computePopulatedMask(chunkProvider, cx, cz);
+            synchronized (this.syncedPopulatedMask) {
+                byte prevMask = this.syncedPopulatedMask.get(packedPos);
+                if ((popMask & ~prevMask) == 0) {
+                    continue;
+                }
+            }
+
+            if (recheckLight && !hasSkyLight && (!chunk.isLightPopulated() || ChunkBlockLightFixer1_12.needsRelight(chunk, height))) {
+                continue;
+            }
+
+            if (!chunk.needsSaving(false) && this.chunksExistIndex().contains(cx, cz)) {
+                synchronized (this.syncedPopulatedMask) {
+                    this.syncedPopulatedMask.put(packedPos, (byte) (this.syncedPopulatedMask.get(packedPos) | popMask));
+                }
+                continue;
+            }
+
+            try {
+                //AnvilChunkLoader.saveChunk serializes NBT, fires ChunkDataEvent.Save for immediate FP2 sync, and queues async disk I/O
+                this.chunkLoader.saveChunk(this.mcWorld, chunk);
+                synchronized (this.syncedPopulatedMask) {
+                    this.syncedPopulatedMask.put(packedPos, (byte) (this.syncedPopulatedMask.get(packedPos) | popMask));
+                }
+            } catch (IOException | MinecraftException e) {
+                fp2().log().warn("Failed to sync newly populated chunk (%d, %d) to FP2", e, cx, cz);
+            }
+            synced++;
+        }
+
+        if (this.pendingIndex >= size) {
+            this.pendingCandidates.clear();
+            this.pendingIndex = 0;
+        }
     }
 
     @FEventHandler
@@ -163,16 +236,38 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
         boolean hasSkyLight = this.mcWorld.provider.hasSkyLight();
         int height = this.mcWorld.provider.getActualHeight();
         ChunkProviderServer chunkProvider = this.mcWorld.getChunkProvider();
-        List<Chunk> candidates = null;
+
+        // Phase A: drain queued candidates across ticks without triggering a new full scan
+        if (this.pendingIndex < this.pendingCandidates.size()) {
+            this.drainPendingCandidates(chunkProvider, hasSkyLight, height, true);
+            return;
+        }
+
+        // Phase B: adaptive full scan when queue is empty
+        if (this.chunkLoadNudge) {
+            this.chunkLoadNudge = false;
+            if (this.ticksUntilNextScan > LOAD_NUDGE_TICKS) {
+                this.ticksUntilNextScan = LOAD_NUDGE_TICKS;
+            }
+            if (this.scanIntervalTicks > LOAD_NUDGE_TICKS) {
+                this.scanIntervalTicks = LOAD_NUDGE_TICKS;
+            }
+        }
+
+        if (this.ticksUntilNextScan > 1) {
+            this.ticksUntilNextScan--;
+            return;
+        }
+        this.ticksUntilNextScan = 0;
+
+        this.pendingCandidates.clear();
+        this.pendingIndex = 0;
 
         for (Chunk chunk : chunkProvider.getLoadedChunks()) {
             if (ValkyrienSkiesCompat1_12.isChunkInShipyard(chunk.x, chunk.z)) {
                 continue;
             }
             if (chunk.isEmpty() || !chunk.isTerrainPopulated()) {
-                continue;
-            }
-            if (!hasSkyLight && (!chunk.isLightPopulated() || ChunkBlockLightFixer1_12.needsRelight(chunk, height))) {
                 continue;
             }
 
@@ -185,6 +280,10 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
                 }
             }
 
+            if (!hasSkyLight && (!chunk.isLightPopulated() || ChunkBlockLightFixer1_12.needsRelight(chunk, height))) {
+                continue;
+            }
+
             if (!chunk.needsSaving(false) && this.chunksExistIndex().contains(chunk.x, chunk.z)) {
                 synchronized (this.syncedPopulatedMask) {
                     this.syncedPopulatedMask.put(packedPos, (byte) (this.syncedPopulatedMask.get(packedPos) | popMask));
@@ -192,42 +291,37 @@ public class VanillaExactFBlockLevelHolder1_12 extends AbstractChunksExactFBlock
                 continue;
             }
 
-            if (candidates == null) {
-                candidates = new ArrayList<>();
-            }
-            candidates.add(chunk);
+            this.pendingCandidates.add(packedPos);
         }
 
-        if (candidates == null) {
+        if (this.pendingCandidates.isEmpty()) {
+            this.scanIntervalTicks = Math.min(this.scanIntervalTicks << 1, MAX_SCAN_INTERVAL_TICKS);
+            this.ticksUntilNextScan = this.scanIntervalTicks;
             return;
         }
 
-        if (candidates.size() > 1) {
+        this.scanIntervalTicks = MIN_SCAN_INTERVAL_TICKS;
+        this.ticksUntilNextScan = this.scanIntervalTicks;
+
+        if (this.pendingCandidates.size() > 1) {
             List<EntityPlayer> players = this.mcWorld.playerEntities;
-            candidates.sort((a, b) -> {
-                int d = Long.compare(minChunkDistSq(a, players), minChunkDistSq(b, players));
-                if (d == 0 && (d = Integer.compare(a.x, b.x)) == 0) {
-                    d = Integer.compare(a.z, b.z);
+            LongArrays.quickSort(this.pendingCandidates.elements(), 0, this.pendingCandidates.size(), new AbstractLongComparator() {
+                @Override
+                public int compare(long a, long b) {
+                    int ax = BinMath.unpackX(a);
+                    int az = BinMath.unpackY(a);
+                    int bx = BinMath.unpackX(b);
+                    int bz = BinMath.unpackY(b);
+                    int d = Long.compare(minChunkDistSq(ax, az, players), minChunkDistSq(bx, bz, players));
+                    if (d == 0 && (d = Integer.compare(ax, bx)) == 0) {
+                        d = Integer.compare(az, bz);
+                    }
+                    return d;
                 }
-                return d;
             });
         }
 
-        int limit = Math.min(candidates.size(), MAX_CHUNKS_SYNCED_PER_PASS);
-        for (int i = 0; i < limit; i++) {
-            Chunk chunk = candidates.get(i);
-            long packedPos = BinMath.packXY(chunk.x, chunk.z);
-            byte popMask = computePopulatedMask(chunkProvider, chunk.x, chunk.z);
-            try {
-                //AnvilChunkLoader.saveChunk serializes NBT, fires ChunkDataEvent.Save for immediate FP2 sync, and queues async disk I/O
-                this.chunkLoader.saveChunk(this.mcWorld, chunk);
-                synchronized (this.syncedPopulatedMask) {
-                    this.syncedPopulatedMask.put(packedPos, (byte) (this.syncedPopulatedMask.get(packedPos) | popMask));
-                }
-            } catch (IOException | MinecraftException e) {
-                fp2().log().warn("Failed to sync newly populated chunk (%d, %d) to FP2", e, chunk.x, chunk.z);
-            }
-        }
+        this.drainPendingCandidates(chunkProvider, hasSkyLight, height, false);
     }
 
     @Override
