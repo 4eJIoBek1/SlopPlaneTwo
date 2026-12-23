@@ -63,6 +63,42 @@ jobs:
               assert "net/daporkchop/fp2/gl/opengl/lwjgl2/extra/aarch64-linux-gnu.so" in names, "Missing aarch64-linux-gnu.so for lwjgl2/extra!"
               assert "librocksdbjni-win64.dll" in names and "librocksdbjni-linux64.so" in names and "librocksdbjni-linux-aarch64.so" in names, "Missing embedded rocksdbjni natives!"
               assert not any("ppc64le" in n or "s390x" in n or "linux32" in n or "-musl" in n for n in names), "Unexpected excluded rocksdbjni natives!"
+
+              # Verify Windows DLLs do not dynamically depend on MinGW runtime DLLs.
+              import struct
+              def pe_imports(data):
+                  e_lfanew = struct.unpack_from("<I", data, 0x3C)[0]
+                  num_sections = struct.unpack_from("<H", data, e_lfanew + 6)[0]
+                  opt_size = struct.unpack_from("<H", data, e_lfanew + 20)[0]
+                  opt_off = e_lfanew + 24
+                  magic = struct.unpack_from("<H", data, opt_off)[0]
+                  imp_rva, _ = struct.unpack_from("<II", data, opt_off + (120 if magic == 0x20B else 104))
+                  if not imp_rva:
+                      return []
+                  sec_off = opt_off + opt_size
+                  secs = []
+                  for i in range(num_sections):
+                      vsize, va, rsize, roff = struct.unpack_from("<IIII", data, sec_off + i * 40 + 8)
+                      secs.append((va, max(vsize, rsize), roff))
+                  def rva2off(rva):
+                      for va, sz, roff in secs:
+                          if va <= rva < va + sz:
+                              return roff + (rva - va)
+                      return None
+                  io = rva2off(imp_rva)
+                  out = []
+                  while True:
+                      orig, _, _, name_rva, ft = struct.unpack_from("<IIIII", data, io)
+                      if not name_rva and not orig and not ft:
+                          break
+                      off = rva2off(name_rva)
+                      end = data.index(b"\0", off)
+                      out.append(data[off:end].decode("ascii", "replace"))
+                      io += 20
+                  return out
+              for dll in dlls:
+                  bad = [i for i in pe_imports(z.read(dll)) if any(k in i.lower() for k in ("libgcc", "libstdc", "winpthread", "mingw"))]
+                  assert not bad, f"{dll} dynamically imports MinGW runtime DLLs: {bad}"
           EOF
 
       - name: Publish to stable GitHub Release
