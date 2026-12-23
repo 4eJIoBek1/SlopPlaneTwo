@@ -20,11 +20,11 @@ The name is in reference to [Foghrye4's CWGFarPlaneView](https://www.curseforge.
 <details>
 <summary><strong>Minecraft 1.12.2</strong></summary>
 
-<blockquote>
+<dl><dd>
 <details>
 <summary><strong>Forge</strong> <em>(Cleanroom also works — tested on Cleanroom 0.7.16-alpha / Java 25 + LWJGL 3; MixinBooter is already built into Cleanroom)</em></summary>
 
-<blockquote>
+<dl><dd>
 <details>
 <summary><strong>Supported mods</strong></summary>
 
@@ -39,10 +39,10 @@ The name is in reference to [Foghrye4's CWGFarPlaneView](https://www.curseforge.
 - [Valkyrien Skies 1](https://github.com/ValkyrienSkies) (`valkyrienskies 1.1.7`, `vs_world 1.0.0`, `vs_control 1.1.1` — shipyard chunk isolation, biome array NPE fix, translucent/stencil render ordering, LOD visibility filtering for non-cube/TESR blocks)
 
 </details>
-</blockquote>
+</dd></dl>
 
 </details>
-</blockquote>
+</dd></dl>
 
 </details>
 
