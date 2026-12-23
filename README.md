@@ -5,9 +5,7 @@
 [![Discord](https://img.shields.io/discord/428813657816956929?color=7289DA&label=discord)](https://discord.gg/FrBHHCk)
 [![Patreon badge](https://img.shields.io/badge/dynamic/json?color=e64413&label=patreon&query=data.attributes.patron_count&suffix=%20patrons&url=https%3A%2F%2Fwww.patreon.com%2Fapi%2Fcampaigns%2F727078)](https://www.patreon.com/DaPorkchop_)
 
-<img width="1920" height="1009" alt="2026-12-07_18 14 37" src="https://github.com/user-attachments/assets/7092f26c-3153-4836-ac2d-2ac0a7676910" />
-<img width="1920" height="1009" alt="2026-12-07_18 34 32" src="https://github.com/user-attachments/assets/4fcd0634-5cc9-4a90-8b9d-0817b74bce26" />
-
+<img width="1920" height="1009" alt="2026-12-23_16 27 11" src="https://github.com/user-attachments/assets/36ff2924-2e10-44e9-a82a-249a5eef07fa" />
 
 WIP, though vanilla 1.12.2 seems like works fine now
 
