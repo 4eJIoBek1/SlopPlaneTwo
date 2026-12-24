@@ -47,10 +47,21 @@ public class ConfigGuiSlider extends AbstractGuiSlider {
 
         Number serverValue = this.access.getServer();
         if (serverValue != null) {
-            int color = 0x44FF0000;
-            this.context.renderer().drawQuadColored(
-                    this.bounds.x() + 1 + floorI((serverValue.doubleValue() - this.min) / (this.max - this.min) * (this.bounds.sizeX() - 2)),
-                    this.bounds.y() + 1, this.bounds.sizeX() - 2, this.bounds.sizeY() - 2, color);
+            int innerWidth = this.bounds.sizeX() - 2;
+            int innerHeight = this.bounds.sizeY() - 2;
+            double range = this.max - this.min;
+            double server = serverValue.doubleValue();
+            if (innerWidth > 0 && innerHeight > 0 && Double.isFinite(range) && range > 0.0d && !Double.isNaN(server)) {
+                double fraction = clamp((server - this.min) / range, 0.0d, 1.0d);
+                int offset = clamp(floorI(fraction * innerWidth), 0, innerWidth);
+                int remaining = innerWidth - offset;
+                if (remaining > 0) {
+                    int color = 0x44FF0000;
+                    this.context.renderer().drawQuadColored(
+                            this.bounds.x() + 1 + offset,
+                            this.bounds.y() + 1, remaining, innerHeight, color);
+                }
+            }
         }
     }
 

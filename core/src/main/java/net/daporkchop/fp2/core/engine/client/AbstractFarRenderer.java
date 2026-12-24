@@ -111,7 +111,6 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         final @NonNull RenderIndex.PosTechnique posTechnique;
         final @NonNull GpuQuadLists.QuadsTechnique quadsTechnique;
         final boolean cutout;
-        final boolean stencil;
         /**
          * Whether this variant is a transform feedback program which captures geometry in the vertex format expected by shader packs, rather than a
          * regular drawing program.
@@ -178,7 +177,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
             RenderIndex.PosTechnique[] posTechniques = RenderIndex.PosTechnique.values();
             GpuQuadLists.QuadsTechnique[] quadsTechniques = GpuQuadLists.QuadsTechnique.values();
 
-            List<DrawShaderVariant> result = new ArrayList<>(debugColorModes.length * fogModes.length * posTechniques.length * quadsTechniques.length * 3);
+            List<DrawShaderVariant> result = new ArrayList<>(debugColorModes.length * fogModes.length * posTechniques.length * quadsTechniques.length * 2);
             for (val debugColorMode : debugColorModes) {
                 for (val fogMode : fogModes) {
                     for (val posTechnique : posTechniques) {
@@ -191,14 +190,8 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
                                 continue;
                             }
 
-                            //Iterate over the tuples (cutout, stencil): { (false, false), (false, true), (true, false) }
-                            //We never use the variant with both cutout and stencil enabled, so we won't bother compiling it!
-                            for (int i = 0b00; i < 0b11; i++) {
-                                boolean cutout = (i & 0b01) != 0;
-                                boolean stencil = (i & 0b10) != 0;
-
-                                result.add(new DrawShaderVariant(debugColorMode, fogMode, posTechnique, quadsTechnique, cutout, stencil, false, vanillaCoarseClip));
-                            }
+                            result.add(new DrawShaderVariant(debugColorMode, fogMode, posTechnique, quadsTechnique, false, false, vanillaCoarseClip));
+                            result.add(new DrawShaderVariant(debugColorMode, fogMode, posTechnique, quadsTechnique, true, false, vanillaCoarseClip));
                         }
                     }
                 }
@@ -220,11 +213,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
             for (DrawShaderVariant variant : DrawShaderVariant.allVariants(gl)) {
                 val builder = shaderRegistryBuilder.registerDraw(variant, shaderMacros.withDefined(variant.defines()), variant.setupFunction(client, globalRenderer));
                 builder.addShader(ShaderType.VERTEX, Identifier.from(MODID, "shaders/vert/voxel/voxel.vert"));
-                if (!variant.stencil) {
-                    builder.addShader(ShaderType.FRAGMENT, Identifier.from(MODID, "shaders/frag/block.frag"));
-                } else if (variant.vanillaCoarseClip) {
-                    builder.addShader(ShaderType.FRAGMENT, Identifier.from(MODID, "shaders/frag/block_stencil.frag"));
-                }
+                builder.addShader(ShaderType.FRAGMENT, Identifier.from(MODID, "shaders/frag/block.frag"));
             }
 
             boolean vanillaCoarseClip = gl.supports(TerrainRenderingBlockedTracker.REQUIRED_EXTENSIONS_GPU);
@@ -240,7 +229,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
                         continue;
                     }
 
-                    val variant = new DrawShaderVariant(FP2Config.Debug.DebugColorMode.DISABLED, DrawState.FogMode.DISABLED, posTechnique, quadsTechnique, false, false, true, vanillaCoarseClip);
+                    val variant = new DrawShaderVariant(FP2Config.Debug.DebugColorMode.DISABLED, DrawState.FogMode.DISABLED, posTechnique, quadsTechnique, false, true, vanillaCoarseClip);
                     val builder = shaderRegistryBuilder.registerDraw(variant, shaderMacros.withDefined(variant.defines()), variant.setupFunction(client, globalRenderer));
                     builder.addShader(ShaderType.VERTEX, Identifier.from(MODID, "shaders/vert/voxel/voxel.vert"));
                     builder.addShader(ShaderType.GEOMETRY, Identifier.from(MODID, "shaders/geom/xfb.geom"));
@@ -446,7 +435,6 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
     private static final class CapturedShaderPrograms {
         final DrawShaderProgram blockShaderProgram;
         final DrawShaderProgram blockCutoutShaderProgram;
-        final DrawShaderProgram blockStencilShaderProgram;
         final DrawShaderProgram xfbShaderProgram;
     }
 
@@ -468,10 +456,9 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         }
 
         CapturedShaderPrograms captured = new CapturedShaderPrograms(
-                shaderRegistry.<DrawShaderProgram>get(new DrawShaderVariant(debugColorMode, fogMode, this.tilePosTechnique, this.textureQuadsTechnique, false, false, false, this.supportsVanillaCoarseClip)).get(),
-                shaderRegistry.<DrawShaderProgram>get(new DrawShaderVariant(debugColorMode, fogMode, this.tilePosTechnique, this.textureQuadsTechnique, true, false, false, this.supportsVanillaCoarseClip)).get(),
-                shaderRegistry.<DrawShaderProgram>get(new DrawShaderVariant(debugColorMode, fogMode, this.tilePosTechnique, this.textureQuadsTechnique, false, true, false, this.supportsVanillaCoarseClip)).get(),
-                shaderRegistry.<DrawShaderProgram>get(new DrawShaderVariant(FP2Config.Debug.DebugColorMode.DISABLED, DrawState.FogMode.DISABLED, this.tilePosTechnique, this.textureQuadsTechnique, false, false, true, this.supportsVanillaCoarseClip)).get());
+                shaderRegistry.<DrawShaderProgram>get(new DrawShaderVariant(debugColorMode, fogMode, this.tilePosTechnique, this.textureQuadsTechnique, false, false, this.supportsVanillaCoarseClip)).get(),
+                shaderRegistry.<DrawShaderProgram>get(new DrawShaderVariant(debugColorMode, fogMode, this.tilePosTechnique, this.textureQuadsTechnique, true, false, this.supportsVanillaCoarseClip)).get(),
+                shaderRegistry.<DrawShaderProgram>get(new DrawShaderVariant(FP2Config.Debug.DebugColorMode.DISABLED, DrawState.FogMode.DISABLED, this.tilePosTechnique, this.textureQuadsTechnique, false, true, this.supportsVanillaCoarseClip)).get());
         this.cachedShaderPrograms[debugIdx][fogIdx] = captured;
         return captured;
     }
@@ -650,10 +637,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         try (val ignored = this.statePreserverDraw.backup()) {
             this.preRenderTranslucent(drawArguments, noStencil);
 
-            if (!noStencil) {
-                this.renderTransparentStencilPass(drawableMask, drawArguments, capturedShaderPrograms);
-            }
-            this.renderTransparentFragmentPass(drawableMask, drawArguments, capturedShaderPrograms, noStencil);
+            this.renderTransparentPass(drawableMask, drawArguments, capturedShaderPrograms, noStencil);
 
             this.postRender(drawArguments);
         }
@@ -733,7 +717,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         }
 
         this.gl.glEnable(GL_DEPTH_TEST);
-        this.gl.glDepthFunc(drawArguments.reversedZ ? GL_GREATER : GL_LEQUAL);
+        this.gl.glDepthFunc(drawArguments.reversedZ ? GL_GREATER : GL_LESS);
 
         //bind texture UVs
         this.levelRenderer.textureUVs().gpuQuadLists().bind(this.gl);
@@ -884,44 +868,20 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
         this.renderIndex.draw(drawArguments, level, RenderConstants.LAYER_TRANSPARENT, shader, uniformSetter);
     }
 
-    private void renderTransparentStencilPass(RenderIndex.DrawableMask drawableMask, RenderIndex.DrawArguments drawArguments, CapturedShaderPrograms capturedShaderPrograms) {
-        this.gl.glColorMask(false, false, false, false);
-        this.gl.glDepthMask(false);
-        this.gl.glDepthFunc(drawArguments.reversedZ ? GL_GREATER : GL_LEQUAL);
-
-        val shader = capturedShaderPrograms.blockStencilShaderProgram;
-        val uniformSetter = shader.bindUnsafe();
-        setDepthBias(shader, uniformSetter, 0.0f, 0.0f);
-
-        this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-        for (int level = drawableMask.minLevelToDraw(); level < drawableMask.maxLevelToDraw(); level++) {
-            if (drawableMask.shouldDrawAnythingForLevelLayer(level, RenderConstants.LAYER_TRANSPARENT)) {
-                this.gl.glStencilFunc(GL_GEQUAL, 0x80 | (EngineConstants.MAX_LODS - level), 0xFF);
-                this.renderIndex.draw(drawArguments, level, RenderConstants.LAYER_TRANSPARENT, shader, uniformSetter);
-            }
-        }
-
-        this.gl.glDepthMask(true);
-        this.gl.glColorMask(true, true, true, true);
-    }
-
-    private void renderTransparentFragmentPass(RenderIndex.DrawableMask drawableMask, RenderIndex.DrawArguments drawArguments, CapturedShaderPrograms capturedShaderPrograms, boolean noStencil) {
+    private void renderTransparentPass(RenderIndex.DrawableMask drawableMask, RenderIndex.DrawArguments drawArguments, CapturedShaderPrograms capturedShaderPrograms, boolean noStencil) {
         this.gl.glEnable(GL_BLEND);
         this.gl.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
+        this.gl.glColorMask(true, true, true, true);
         this.gl.glDepthMask(true);
-        this.gl.glDepthFunc(noStencil
-                ? (drawArguments.reversedZ ? GL_GREATER : GL_LESS)
-                : (drawArguments.reversedZ ? GL_GREATER : GL_LEQUAL));
-
-        //GlStateManager.alphaFunc(GL_GREATER, 0.1f);
+        this.gl.glDepthFunc(drawArguments.reversedZ ? GL_GREATER : GL_LESS);
 
         val shader = capturedShaderPrograms.blockShaderProgram;
         val uniformSetter = shader.bindUnsafe();
         setDepthBias(shader, uniformSetter, 0.0f, 0.0f);
 
         if (!noStencil) {
-            this.gl.glStencilMask(0);
-            this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+            this.gl.glStencilMask(0xFF);
+            this.gl.glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
         }
         int minLevel = drawableMask.minLevelToDraw();
         try {
@@ -937,7 +897,7 @@ public abstract class AbstractFarRenderer<VertexType extends AttributeStruct> ex
                             setDepthBias(shader, uniformSetter, 0.0f, 0.0f);
                         }
                     } else {
-                        this.gl.glStencilFunc(GL_EQUAL, 0x80 | (EngineConstants.MAX_LODS - level), 0xFF);
+                        this.gl.glStencilFunc(GL_GEQUAL, 0x80 | (EngineConstants.MAX_LODS - level), 0xFF);
                     }
                     this.renderIndex.draw(drawArguments, level, RenderConstants.LAYER_TRANSPARENT, shader, uniformSetter);
                 }
