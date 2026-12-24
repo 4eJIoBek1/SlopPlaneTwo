@@ -41,4 +41,6 @@ public interface IMixinEntityRenderer1_12 {
      * @param partialTicks the current partial tick time
      */
     void fp2_captureCameraState(float partialTicks);
+
+    int fp2_lightmapTextureId();
 }

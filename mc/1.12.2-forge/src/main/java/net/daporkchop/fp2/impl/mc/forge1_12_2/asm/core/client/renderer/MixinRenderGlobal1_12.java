@@ -37,6 +37,8 @@ import net.minecraft.client.renderer.culling.ICamera;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.BlockRenderLayer;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL13;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -197,7 +199,31 @@ abstract class MixinRenderGlobal1_12 implements IMixinRenderGlobal1_12 {
             if (context != null && (renderer = context.renderer()) != null) {
                 this.mc.getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
                 ((ATMinecraft1_12) this.mc).getTextureMapBlocks().setBlurMipmapDirect(false, this.mc.gameSettings.mipmapLevels > 0);
-                renderer.renderTranslucentPass();
+                //See MixinEntityRenderer1_12: keep the real lightmap bound on GL_TEXTURE1 for packs like "(internal)"
+                //when C: 0 caused OptiFine to leave colortex1 (white) bound.
+                boolean restoreLightmap = OF && of_Config_isShaders() && !ShaderPackCompat.isActive();
+                int prevActiveTexture = 0;
+                int prevLightmapTexture = 0;
+                if (restoreLightmap) {
+                    prevActiveTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+                    GL13.glActiveTexture(GL13.GL_TEXTURE1);
+                    prevLightmapTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, ((IMixinEntityRenderer1_12) this.mc.entityRenderer).fp2_lightmapTextureId());
+                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+                    GL13.glActiveTexture(prevActiveTexture);
+                }
+                try {
+                    renderer.renderTranslucentPass();
+                } finally {
+                    if (restoreLightmap) {
+                        GL13.glActiveTexture(GL13.GL_TEXTURE1);
+                        GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevLightmapTexture);
+                        GL13.glActiveTexture(prevActiveTexture);
+                    }
+                }
                 ((ATMinecraft1_12) this.mc).getTextureMapBlocks().restoreLastBlurMipmap();
             }
         });

@@ -24,6 +24,7 @@ import net.daporkchop.fp2.common.util.DirectBufferHackery;
 import net.daporkchop.fp2.core.client.FP2Client;
 import net.daporkchop.fp2.core.client.MatrixHelper;
 import net.daporkchop.fp2.core.client.player.IFarPlayerClient;
+import net.daporkchop.fp2.core.client.render.ShaderPackCompat;
 import net.daporkchop.fp2.core.client.render.state.CameraState;
 import net.daporkchop.fp2.core.client.render.state.DrawState;
 import net.daporkchop.fp2.core.config.FP2Config;
@@ -37,8 +38,10 @@ import net.daporkchop.lib.unsafe.PUnsafe;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.entity.Entity;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL13;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -70,6 +73,10 @@ abstract class MixinEntityRenderer1_12 implements IMixinEntityRenderer1_12 {
 
     @Shadow
     private float farPlaneDistance;
+
+    @Shadow
+    @Final
+    private DynamicTexture lightmapTexture;
 
     @Unique
     private final FloatBuffer fp2_tempMatrix = BufferUtils.createFloatBuffer(MatrixHelper.MAT4_ELEMENTS);
@@ -127,7 +134,32 @@ abstract class MixinEntityRenderer1_12 implements IMixinEntityRenderer1_12 {
 
             //actually render stuff!
             //TODO: we assume that the camera state hasn't changed... maybe we should add an assertion?
-            renderer.render(this.fp2_cameraState, this.fp2_drawState());
+            //OptiFine's composite pass binds colortex1 (cleared to white) to GL_TEXTURE1 at the end of the previous frame.
+            //When no vanilla chunks are visible (C: 0), OptiFine skips enableLightmap(), leaving white bound when FP2
+            //draws on packs without a terrain program (e.g. "(internal)"), making skyLight=0 underwater terrain fullbright.
+            boolean restoreLightmap = OF && of_Config_isShaders() && !ShaderPackCompat.isActive();
+            int prevActiveTexture = 0;
+            int prevLightmapTexture = 0;
+            if (restoreLightmap) {
+                prevActiveTexture = glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+                GL13.glActiveTexture(GL13.GL_TEXTURE1);
+                prevLightmapTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+                glBindTexture(GL_TEXTURE_2D, this.lightmapTexture.getGlTextureId());
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                GL13.glActiveTexture(prevActiveTexture);
+            }
+            try {
+                renderer.render(this.fp2_cameraState, this.fp2_drawState());
+            } finally {
+                if (restoreLightmap) {
+                    GL13.glActiveTexture(GL13.GL_TEXTURE1);
+                    glBindTexture(GL_TEXTURE_2D, prevLightmapTexture);
+                    GL13.glActiveTexture(prevActiveTexture);
+                }
+            }
 
             ((ATMinecraft1_12) this.mc).getTextureMapBlocks().restoreLastBlurMipmap();
             GlStateManager.enableAlpha();
@@ -299,5 +331,10 @@ abstract class MixinEntityRenderer1_12 implements IMixinEntityRenderer1_12 {
     @Override
     public final void fp2_captureCameraState(float partialTicks) {
         this.fp2_cameraState(this.fp2_cameraState, fp2().client(), partialTicks);
+    }
+
+    @Override
+    public final int fp2_lightmapTextureId() {
+        return this.lightmapTexture.getGlTextureId();
     }
 }
