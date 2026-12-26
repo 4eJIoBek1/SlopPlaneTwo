@@ -44,10 +44,10 @@ key.fp2.debug.rebuildUVs=בניית UV מחדש לטקסטורות רחוקות
 
 fp2.config.property.format=%s: %s
 
-fp2.config.boolean.true=§aמופעל§r
-fp2.config.boolean.false=§cמושבת§r
+fp2.config.boolean.true=מופעל
+fp2.config.boolean.false=מושבת
 
-fp2.config.enum.selected.true=%s §o(נבחר)§r
+fp2.config.enum.selected.true=%s (נבחר)
 fp2.config.enum.selected.false=%s
 
 fp2.config.slider.format=%s
@@ -61,8 +61,8 @@ fp2.config.moreOptions.tooltip=לחיצה ימנית לאפשרויות נוספ
 fp2.config.moreOptions.resetOld=איפוס לערך השמור
 fp2.config.moreOptions.resetDefault=איפוס לברירת מחדל
 
-fp2.config.restartRequired.tooltip.WORLD=§cשינוי אפשרות זו מחייב טעינה מחדש של העולם!
-fp2.config.restartRequired.tooltip.GAME=§cשינוי אפשרות זו מחייב הפעלה מחדש של המשחק!
+fp2.config.restartRequired.tooltip.WORLD=שינוי אפשרות זו מחייב טעינה מחדש של העולם!
+fp2.config.restartRequired.tooltip.GAME=שינוי אפשרות זו מחייב הפעלה מחדש של המשחק!
 fp2.config.restartRequired.dialog.title.WORLD=נדרשת טעינה מחדש של העולם
 fp2.config.restartRequired.dialog.message.WORLD=אחת או יותר מההגדרות ששונו דורשות טעינה מחדש של העולם הנוכחי כדי להיכנס לתוקף.
 fp2.config.restartRequired.dialog.title.GAME=נדרשת הפעלה מחדש של Minecraft
@@ -73,28 +73,28 @@ fp2.config.menu.title=אפשרויות FarPlaneTwo
 
 fp2.config.menu.renderDistance.category=מרחק ראייה
 fp2.config.menu.maxLevels=רמות LoD
-fp2.config.menu.maxLevels.tooltip=מספר רמות הפירוט לשימוש.\nלרמה הראשונה יש רדיוס של §o<מרחק חיתוך>§r והיא מרונדרת באיכות מרבית. כל רמה הבאה מכפילה את הרדיוס וחוצה את האיכות.\nהגדלת ערך זה ב-1 מכפילה את רדיוס הרינדור של FP2.
+fp2.config.menu.maxLevels.tooltip=מספר רמות הפירוט לשימוש.\nלרמה הראשונה יש רדיוס של <מרחק חיתוך> והיא מרונדרת באיכות מרבית. כל רמה הבאה מכפילה את הרדיוס וחוצה את האיכות.\nהגדלת ערך זה ב-1 מכפילה את רדיוס הרינדור של FP2.
 fp2.config.menu.limitMaxLevelsByVram=הגבלת LoD לפי VRAM
-fp2.config.menu.limitMaxLevelsByVram.tooltip=מגביל אוטומטית את §o<רמות LoD>§r כך שצריכת ה-VRAM המשוערת של FP2 תישאר בטווח בטוח (עם מרווח ל-Minecraft, OptiFine ושיידרים).
+fp2.config.menu.limitMaxLevelsByVram.tooltip=מגביל אוטומטית את <רמות LoD> כך שצריכת ה-VRAM המשוערת של FP2 תישאר בטווח בטוח (עם מרווח ל-Minecraft, OptiFine ושיידרים).
 fp2.config.menu.cutoffDistance=מרחק חיתוך
 fp2.config.menu.cutoffDistance.valueFormat=%s בלוקים
 fp2.config.menu.cutoffDistance.tooltip=הרדיוס (בבלוקים) של רמת הפירוט המרבית.\nערך זה מוכפל בכל רמה הבאה: 256 פירושו רדיוס 256 בלוקים לרמה הגבוהה ביותר, 512 לרמה 1/2, 1024 לרמה 1/4 וכן הלאה.
 fp2.config.menu.autoCutoffDistance=מרחק חיתוך אוטומטי
-fp2.config.menu.autoCutoffDistance.tooltip=מתאים אוטומטית את §o<מרחק חיתוך>§r לפי 1.5 ממרחק הראייה של ונילה בכל שינוי.
+fp2.config.menu.autoCutoffDistance.tooltip=מתאים אוטומטית את <מרחק חיתוך> לפי 1.5 ממרחק הראייה של ונילה בכל שינוי.
 fp2.config.menu.netherMaxLevels=רמות LoD בנדר
 fp2.config.menu.netherMaxLevels.valueFormat=%s רמות
-fp2.config.menu.netherMaxLevels.tooltip=מספר רמות הפירוט בממדים ללא מחולל גס (כגון הנדר כברירת מחדל או ממדי מודים).\nממדים אלה משתמשים ביצירה מדויקת (ונילה) לשטח רחוק, ולכן כל רמה נוספת מרבעת פי ארבעה את מספר הצ׳אנקים שנוצרים ונשמרים.\nכאשר §o<מחולל גס לנדר>§r מופעל באיכות, הנדר של ונילה מתעלם ממגבלה זו ומשתמש ב-§o<רמות LoD>§r (ממדי מודים אחרים עדיין מוגבלים).\nמוגבל לפי §o<רמות LoD>§r.
+fp2.config.menu.netherMaxLevels.tooltip=מספר רמות הפירוט בממדים ללא מחולל גס (כגון הנדר כברירת מחדל או ממדי מודים).\nממדים אלה משתמשים ביצירה מדויקת (ונילה) לשטח רחוק, ולכן כל רמה נוספת מרבעת פי ארבעה את מספר הצ׳אנקים שנוצרים ונשמרים.\nכאשר <מחולל גס לנדר> מופעל באיכות, הנדר של ונילה מתעלם ממגבלה זו ומשתמש ב-<רמות LoD> (ממדי מודים אחרים עדיין מוגבלים).\nמוגבל לפי <רמות LoD>.
 fp2.config.menu.clientSideCaching=מטמון בצד הלקוח
-fp2.config.menu.clientSideCaching.tooltip=שומר צ׳אנקים שהתקבלו משרתים ללא FarPlaneTwo בתיקייה §o.minecraft/fp2_server_data§r כדי שאזורים שביקרת בהם יישארו גלויים מעבר למרחק הראייה של ונילה.\nמפריד אוטומטית עולמות מאחורי שרתי פרוקסי (BungeeCord/Velocity).\nאין השפעה במשחק יחיד או בשרתים שבהם מותקן FarPlaneTwo.
+fp2.config.menu.clientSideCaching.tooltip=שומר צ׳אנקים שהתקבלו משרתים ללא FarPlaneTwo בתיקייה .minecraft/fp2_server_data כדי שאזורים שביקרת בהם יישארו גלויים מעבר למרחק הראייה של ונילה.\nמפריד אוטומטית עולמות מאחורי שרתי פרוקסי (BungeeCord/Velocity).\nאין השפעה במשחק יחיד או בשרתים שבהם מותקן FarPlaneTwo.
 
 fp2.config.menu.labelEquivalentRenderDistance=מרחק ראייה שקול: %1$s בלוקים (%2$s צ׳אנקים)
 fp2.config.menu.labelApproximatePerformance=שיפור ביצועים משוער: %1$sx
-fp2.config.menu.labelApproximatePerformance.tooltip=הערכה גסה §oמאוד§r של ביצועי FarPlaneTwo באזור המוגדר (במצב ווקסל) בהשוואה לרינדור ונילה של אותו שטח.\nזוהי הערכת תרחיש קיצון עבור עולם SkyGrid עם Cubic Chunks. בפועל, השיפור כמעט בוודאות יהיה קטן יותר משמעותית.
+fp2.config.menu.labelApproximatePerformance.tooltip=הערכה גסה מאוד של ביצועי FarPlaneTwo באזור המוגדר (במצב ווקסל) בהשוואה לרינדור ונילה של אותו שטח.\nזוהי הערכת תרחיש קיצון עבור עולם SkyGrid עם Cubic Chunks. בפועל, השיפור כמעט בוודאות יהיה קטן יותר משמעותית.
 fp2.config.menu.labelApproximateVRAM=שימוש VRAM משוער: %1$s
-fp2.config.menu.labelVramCapActive=§bמגבלת VRAM פעילה: רמות LoD מוגבלות ל-%1$s (תקציב %2$s מתוך %3$s VRAM)
-fp2.config.menu.labelCutoffDistanceLessThanVanilla=§6אזהרה: מרחק החיתוך צריך להיות לפחות %1$sx ממרחק הראייה של ונילה! המרחק הנוכחי שלך הוא %2$s צ׳אנקים (%3$s בלוקים), מומלץ לפחות %4$s בלוקים.
-fp2.config.menu.labelCutoffDistanceTooHigh=§6אזהרה: מרחק החיתוך גבוה מאוד! שקול להוריד אותו ולהגדיל את מספר רמות ה-LoD במקום זאת.
-fp2.config.menu.labelCutoffDistanceTooSmall=§cקריטי: מרחק החיתוך חייב להיות לפחות %1$s בלוקים!
+fp2.config.menu.labelVramCapActive=מגבלת VRAM פעילה: רמות LoD מוגבלות ל-%1$s (תקציב %2$s מתוך %3$s VRAM)
+fp2.config.menu.labelCutoffDistanceLessThanVanilla=אזהרה: מרחק החיתוך צריך להיות לפחות %1$sx ממרחק הראייה של ונילה! המרחק הנוכחי שלך הוא %2$s צ׳אנקים (%3$s בלוקים), מומלץ לפחות %4$s בלוקים.
+fp2.config.menu.labelCutoffDistanceTooHigh=אזהרה: מרחק החיתוך גבוה מאוד! שקול להוריד אותו ולהגדיל את מספר רמות ה-LoD במקום זאת.
+fp2.config.menu.labelCutoffDistanceTooSmall=קריטי: מרחק החיתוך חייב להיות לפחות %1$s בלוקים!
 
 fp2.config.menu.performance=ביצועים
 fp2.config.menu.performance.title=אפשרויות ביצועים של FarPlaneTwo
@@ -132,15 +132,15 @@ fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking=תקלת MultiD
 fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.title=מעקף - תקלת MultiDraw (Intel)
 fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.tooltip=מעקף לבעיה בדרייבר הרשמי של Intel שבה פקודות MultiDraw אינן תקינות לחלוטין.\nבפרט: הבהובים, מיקומים שגויים, השחתת זיכרון, קריסות דרייבר וכו׳.
 
-net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO=§bאוטומטי§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO=אוטומטי
 net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO.tooltip=קובע אוטומטית אם מעקף זה נחוץ לפי המידע שזוהה במערכת שלך.
-net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED=§aמופעל§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED=מופעל
 net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED.tooltip=מכריח הפעלה של מעקף זה ללא תלות בנחיצות.\nעלול לפגוע בביצועים ללא צורך במערכות שאינן מושפעות.
-net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED=§cמושבת§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED=מושבת
 net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED.tooltip=מכריח השבתה של מעקף זה גם כשהוא נחוץ.\nעלול לגרום לתקלות בלתי צפויות במערכות מושפעות.
 
 fp2.config.menu.debug=ניפוי באגים
-fp2.config.menu.debug.tooltip=אפשרויות אלה מיועדות לניפוי באגים של FarPlaneTwo.\n§c§lכל האפשרויות בקטגוריה זו אינן עושות דבר ללא מצב ניפוי באגים! להפעלה, הוסף §c§o-Dfp2.debug=true §c§lלארגומנטי ה-JVM. אם אינך יודע מה זה אומר, אל תיגע בקטגוריה זו.
+fp2.config.menu.debug.tooltip=אפשרויות אלה מיועדות לניפוי באגים של FarPlaneTwo.\nכל האפשרויות בקטגוריה זו אינן עושות דבר ללא מצב ניפוי באגים! להפעלה, הוסף -Dfp2.debug=true לארגומנטי ה-JVM. אם אינך יודע מה זה אומר, אל תיגע בקטגוריה זו.
 fp2.config.menu.debug.title=אפשרויות ניפוי באגים של FarPlaneTwo
 
 fp2.config.menu.debug.client.category=לקוח
@@ -178,7 +178,7 @@ fp2.config.menu.quality.forceBlockyMesh.tooltip=מכריח את שטח FP2 בכ�
 
 fp2.config.menu.quality.server.category=שרת
 fp2.config.menu.quality.netherRoughGenerator=מחולל גס לנדר
-fp2.config.menu.quality.netherRoughGenerator.tooltip=מפעיל יצירת שטח גסה לנדר של ונילה, מתעלם מ-§o<רמות LoD בנדר>§r ומשתמש ב-§o<רמות LoD>§r.\nהערה: ממדי מודים אחרים ללא מחולל גס אינם מושפעים ועדיין משתמשים ב-§o<רמות LoD בנדר>§r.
+fp2.config.menu.quality.netherRoughGenerator.tooltip=מפעיל יצירת שטח גסה לנדר של ונילה, מתעלם מ-<רמות LoD בנדר> ומשתמש ב-<רמות LoD>.\nהערה: ממדי מודים אחרים ללא מחולל גס אינם מושפעים ועדיין משתמשים ב-<רמות LoD בנדר>.
 
 #
 # ניפוי באגים כללי

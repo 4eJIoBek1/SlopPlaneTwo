@@ -44,10 +44,10 @@ key.fp2.debug.rebuildUVs=إعادة بناء إحداثيات UV للخامات 
 
 fp2.config.property.format=%s: %s
 
-fp2.config.boolean.true=§aمفعّل§r
-fp2.config.boolean.false=§cمعطّل§r
+fp2.config.boolean.true=مفعّل
+fp2.config.boolean.false=معطّل
 
-fp2.config.enum.selected.true=%s §o(مختار)§r
+fp2.config.enum.selected.true=%s (مختار)
 fp2.config.enum.selected.false=%s
 
 fp2.config.slider.format=%s
@@ -61,8 +61,8 @@ fp2.config.moreOptions.tooltip=انقر بزر الفأرة الأيمن لمز�
 fp2.config.moreOptions.resetOld=إعادة التعيين إلى القيمة المحفوظة
 fp2.config.moreOptions.resetDefault=إعادة التعيين إلى الافتراضي
 
-fp2.config.restartRequired.tooltip.WORLD=§cتتطلب التغييرات على هذا الخيار إعادة تحميل العالم!
-fp2.config.restartRequired.tooltip.GAME=§cتتطلب التغييرات على هذا الخيار إعادة تشغيل اللعبة!
+fp2.config.restartRequired.tooltip.WORLD=تتطلب التغييرات على هذا الخيار إعادة تحميل العالم!
+fp2.config.restartRequired.tooltip.GAME=تتطلب التغييرات على هذا الخيار إعادة تشغيل اللعبة!
 fp2.config.restartRequired.dialog.title.WORLD=مطلوب إعادة تحميل العالم
 fp2.config.restartRequired.dialog.message.WORLD=يتطلب واحد أو أكثر من الإعدادات المعدّلة إعادة تحميل العالم الحالي حتى يسري مفعوله.
 fp2.config.restartRequired.dialog.title.GAME=مطلوب إعادة تشغيل Minecraft
@@ -73,28 +73,28 @@ fp2.config.menu.title=خيارات FarPlaneTwo
 
 fp2.config.menu.renderDistance.category=مسافة العرض
 fp2.config.menu.maxLevels=مستويات LoD
-fp2.config.menu.maxLevels.tooltip=عدد مستويات التفاصيل المستخدمة.\nللمستوى الأول نصف قطر يساوي §o<مسافة القطع>§r ويُعرض بأقصى جودة. يتضاعف نصف القطر وتنخفض الجودة للنصف في كل مستوى تالٍ.\nزيادة هذه القيمة بمقدار 1 تضاعف نصف قطر العرض في FP2.
+fp2.config.menu.maxLevels.tooltip=عدد مستويات التفاصيل المستخدمة.\nللمستوى الأول نصف قطر يساوي <مسافة القطع> ويُعرض بأقصى جودة. يتضاعف نصف القطر وتنخفض الجودة للنصف في كل مستوى تالٍ.\nزيادة هذه القيمة بمقدار 1 تضاعف نصف قطر العرض في FP2.
 fp2.config.menu.limitMaxLevelsByVram=تقييد LoD حسب VRAM
-fp2.config.menu.limitMaxLevelsByVram.tooltip=يقيّد §o<مستويات LoD>§r تلقائيًا لإبقاء استهلاك ذاكرة الفيديو التقديري لـ FP2 ضمن حدود آمنة (مع ترك مساحة لـ Minecraft و OptiFine والشيدرات).
+fp2.config.menu.limitMaxLevelsByVram.tooltip=يقيّد <مستويات LoD> تلقائيًا لإبقاء استهلاك ذاكرة الفيديو التقديري لـ FP2 ضمن حدود آمنة (مع ترك مساحة لـ Minecraft و OptiFine والشيدرات).
 fp2.config.menu.cutoffDistance=مسافة القطع
 fp2.config.menu.cutoffDistance.valueFormat=%s كتلة
 fp2.config.menu.cutoffDistance.tooltip=نصف القطر (بالكتل) لأعلى مستوى تفاصيل.\nتتضاعف هذه القيمة مع كل مستوى تالٍ، فمثلاً 256 تعني نصف قطر 256 كتلة لأعلى مستوى، و512 للمستوى 1/2، و1024 للمستوى 1/4، وهكذا.
 fp2.config.menu.autoCutoffDistance=مسافة قطع تلقائية
-fp2.config.menu.autoCutoffDistance.tooltip=تضبط §o<مسافة القطع>§r تلقائيًا لتساوي 1.5x من مسافة العرض الأصلية عند تغييرها.
+fp2.config.menu.autoCutoffDistance.tooltip=تضبط <مسافة القطع> تلقائيًا لتساوي 1.5x من مسافة العرض الأصلية عند تغييرها.
 fp2.config.menu.netherMaxLevels=مستويات LoD في النذر
 fp2.config.menu.netherMaxLevels.valueFormat=%s مستويات
-fp2.config.menu.netherMaxLevels.tooltip=عدد مستويات التفاصيل في الأبعاد التي لا تحتوي على مولّد تقريبي (مثل النذر افتراضيًا أو أبعاد المودات).\nتستخدم هذه الأبعاد التوليد الدقيق (الأصلي) للتضاريس البعيدة، لذلك فإن كل مستوى إضافي يضاعف عدد القطع المطلوب توليدها وحفظها أربع مرات.\nعند تفعيل §o<المولّد التقريبي للنذر>§r في قسم الجودة، يتجاهل النذر الأصلي هذا الحد ويستخدم §o<مستويات LoD>§r (تبقى أبعاد المودات الأخرى خاضعة لهذا الحد).\nهذا الخيار مقيد بقيمة §o<مستويات LoD>§r.
+fp2.config.menu.netherMaxLevels.tooltip=عدد مستويات التفاصيل في الأبعاد التي لا تحتوي على مولّد تقريبي (مثل النذر افتراضيًا أو أبعاد المودات).\nتستخدم هذه الأبعاد التوليد الدقيق (الأصلي) للتضاريس البعيدة، لذلك فإن كل مستوى إضافي يضاعف عدد القطع المطلوب توليدها وحفظها أربع مرات.\nعند تفعيل <المولّد التقريبي للنذر> في قسم الجودة، يتجاهل النذر الأصلي هذا الحد ويستخدم <مستويات LoD> (تبقى أبعاد المودات الأخرى خاضعة لهذا الحد).\nهذا الخيار مقيد بقيمة <مستويات LoD>.
 fp2.config.menu.clientSideCaching=التخزين المؤقت للعميل
-fp2.config.menu.clientSideCaching.tooltip=يحفظ القطع المستلمة من الخوادم التي لا تحتوي على FarPlaneTwo داخل §o.minecraft/fp2_server_data§r لتبقى المناطق التي زرتها مرئية بعد مسافة العرض الأصلية.\nيفصل العوالم تلقائيًا خلف خوادم البروكسي (BungeeCord/Velocity).\nلا تأثير له في اللعب الفردي أو على الخوادم المثبّت عليها FarPlaneTwo.
+fp2.config.menu.clientSideCaching.tooltip=يحفظ القطع المستلمة من الخوادم التي لا تحتوي على FarPlaneTwo داخل .minecraft/fp2_server_data لتبقى المناطق التي زرتها مرئية بعد مسافة العرض الأصلية.\nيفصل العوالم تلقائيًا خلف خوادم البروكسي (BungeeCord/Velocity).\nلا تأثير له في اللعب الفردي أو على الخوادم المثبّت عليها FarPlaneTwo.
 
 fp2.config.menu.labelEquivalentRenderDistance=مسافة العرض المكافئة: %1$s كتلة (%2$s قطعة)
 fp2.config.menu.labelApproximatePerformance=تحسن الأداء التقديري: %1$sx
-fp2.config.menu.labelApproximatePerformance.tooltip=تقدير §oتقريبي جدًا§r لأداء FarPlaneTwo للمنطقة المحددة (في وضع المكعبات) مقارنة بالعرض الأصلي لنفس المساحة.\nيفترض هذا التقدير أسوأ حالة ممكنة (عالم SkyGrid مع Cubic Chunks). في العوالم العادية سيكون التحسن الفعلي أقل بكثير على الأرجح.
+fp2.config.menu.labelApproximatePerformance.tooltip=تقدير تقريبي جدًا لأداء FarPlaneTwo للمنطقة المحددة (في وضع المكعبات) مقارنة بالعرض الأصلي لنفس المساحة.\nيفترض هذا التقدير أسوأ حالة ممكنة (عالم SkyGrid مع Cubic Chunks). في العوالم العادية سيكون التحسن الفعلي أقل بكثير على الأرجح.
 fp2.config.menu.labelApproximateVRAM=استهلاك VRAM التقديري: %1$s
-fp2.config.menu.labelVramCapActive=§bحد VRAM مفعّل: تم تقييد مستويات LoD إلى %1$s (الميزانية %2$s من %3$s VRAM)
-fp2.config.menu.labelCutoffDistanceLessThanVanilla=§6تحذير: يجب أن تكون مسافة القطع %1$sx على الأقل من مسافة العرض الأصلية! مسافتك الحالية هي %2$s قطعة (%3$s كتلة)، والموصى به %4$s كتلة على الأقل.
-fp2.config.menu.labelCutoffDistanceTooHigh=§6تحذير: مسافة القطع مرتفعة جدًا! يُنصح بخفضها وزيادة مستويات LoD بدلاً من ذلك.
-fp2.config.menu.labelCutoffDistanceTooSmall=§cخطير: يجب أن تكون مسافة القطع %1$s كتلة على الأقل!
+fp2.config.menu.labelVramCapActive=حد VRAM مفعّل: تم تقييد مستويات LoD إلى %1$s (الميزانية %2$s من %3$s VRAM)
+fp2.config.menu.labelCutoffDistanceLessThanVanilla=تحذير: يجب أن تكون مسافة القطع %1$sx على الأقل من مسافة العرض الأصلية! مسافتك الحالية هي %2$s قطعة (%3$s كتلة)، والموصى به %4$s كتلة على الأقل.
+fp2.config.menu.labelCutoffDistanceTooHigh=تحذير: مسافة القطع مرتفعة جدًا! يُنصح بخفضها وزيادة مستويات LoD بدلاً من ذلك.
+fp2.config.menu.labelCutoffDistanceTooSmall=خطير: يجب أن تكون مسافة القطع %1$s كتلة على الأقل!
 
 fp2.config.menu.performance=الأداء
 fp2.config.menu.performance.title=خيارات أداء FarPlaneTwo
@@ -132,15 +132,15 @@ fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking=عطل MultiDra
 fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.title=حل بديل - عطل MultiDraw (Intel)
 fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.tooltip=حل بديل لمشكلة في تعريف Intel الرسمي تجعل أوامر MultiDraw معطوبة بشدة.\nمثل: وميض، عرض بمواقع خاطئة، تلف بالذاكرة، انهيار التعريف، إلخ.
 
-net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO=§bتلقائي§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO=تلقائي
 net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO.tooltip=يحدد تلقائيًا ما إذا كان هذا الحل البديل مطلوبًا حسب معلومات نظامك.
-net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED=§aتفعيل§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED=تفعيل
 net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED.tooltip=يجبر تفعيل هذا الحل البديل حتى لو لم يكن مطلوبًا.\nقد يخفض الأداء بلا داعٍ على الأنظمة غير المتأثرة.
-net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED=§cتعطيل§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED=تعطيل
 net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED.tooltip=يجبر تعطيل هذا الحل البديل حتى لو كان ضروريًا.\nقد يسبب أخطاء غير متوقعة على الأنظمة المتأثرة.
 
 fp2.config.menu.debug=التصحيح
-fp2.config.menu.debug.tooltip=هذه الخيارات مخصصة لتصحيح أخطاء FarPlaneTwo.\n§c§lجميع الخيارات هنا لا تفعل شيئًا ما لم يُفعّل وضع التصحيح! لتفعيله، أضف §c§o-Dfp2.debug=true §c§lإلى وسائط تشغيل JVM. إن لم تعرف معنى ذلك، فاترك هذا القسم كما هو.
+fp2.config.menu.debug.tooltip=هذه الخيارات مخصصة لتصحيح أخطاء FarPlaneTwo.\nجميع الخيارات هنا لا تفعل شيئًا ما لم يُفعّل وضع التصحيح! لتفعيله، أضف -Dfp2.debug=true إلى وسائط تشغيل JVM. إن لم تعرف معنى ذلك، فاترك هذا القسم كما هو.
 fp2.config.menu.debug.title=خيارات تصحيح FarPlaneTwo
 
 fp2.config.menu.debug.client.category=العميل
@@ -178,7 +178,7 @@ fp2.config.menu.quality.forceBlockyMesh.tooltip=يجبر تضاريس FP2 في �
 
 fp2.config.menu.quality.server.category=الخادم
 fp2.config.menu.quality.netherRoughGenerator=المولّد التقريبي للنذر
-fp2.config.menu.quality.netherRoughGenerator.tooltip=يفعّل التوليد التقريبي للتضاريس في النذر الأصلي، متجاهلاً §o<مستويات LoD في النذر>§r ومستخدمًا §o<مستويات LoD>§r.\nملاحظة: أبعاد المودات الأخرى بدون مولّد تقريبي لا تتأثر وتبقى تستخدم §o<مستويات LoD في النذر>§r.
+fp2.config.menu.quality.netherRoughGenerator.tooltip=يفعّل التوليد التقريبي للتضاريس في النذر الأصلي، متجاهلاً <مستويات LoD في النذر> ومستخدمًا <مستويات LoD>.\nملاحظة: أبعاد المودات الأخرى بدون مولّد تقريبي لا تتأثر وتبقى تستخدم <مستويات LoD في النذر>.
 
 #
 # تصحيح متنوع
