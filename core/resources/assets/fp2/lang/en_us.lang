@@ -84,6 +84,8 @@ fp2.config.menu.autoCutoffDistance.tooltip=Automatically matches §o<Cutoff Dist
 fp2.config.menu.netherMaxLevels=Nether LoD Levels
 fp2.config.menu.netherMaxLevels.valueFormat=%s levels
 fp2.config.menu.netherMaxLevels.tooltip=The number of detail levels to use in dimensions which don't have a rough generator (e.g. the nether by default, or modded dimensions).\nThose dimensions use exact (vanilla) generation for their far terrain, so every additional level quadruples the number of chunks which have to be generated and stored in the world save.\nWhen §o<Nether Rough Generator>§r is enabled in Quality, the vanilla Nether ignores this limit and uses §o<LoD Levels>§r instead (other modded dimensions without a rough generator still use this limit).\nThis value is capped by §o<LoD Levels>§r.
+fp2.config.menu.clientSideCaching=Client-Side Caching
+fp2.config.menu.clientSideCaching.tooltip=Caches chunks received from remote servers without FarPlaneTwo into §o.minecraft/fp2_server_data§r so visited areas remain visible beyond vanilla render distance.\nAutomatically separates worlds behind proxy servers (BungeeCord/Velocity).\nHas no effect in singleplayer or on servers with FarPlaneTwo installed.
 
 fp2.config.menu.labelEquivalentRenderDistance=Render Distance Equivalent: %1$s blocks (%2$s chunks)
 fp2.config.menu.labelApproximatePerformance=Estimated performance gain: %1$sx

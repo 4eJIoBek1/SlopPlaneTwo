@@ -143,6 +143,7 @@ public final class FP2Config implements Cloneable<FP2Config> {
                 Math.min(serverConfig.cutoffDistance, clientConfig.cutoffDistance),
                 clientConfig.autoCutoffDistance,
                 Math.min(serverConfig.netherMaxLevels, clientConfig.netherMaxLevels),
+                clientConfig.clientSideCaching,
                 serverConfig.performance,
                 serverConfig.compatibility,
                 serverConfig.quality,
@@ -180,6 +181,9 @@ public final class FP2Config implements Cloneable<FP2Config> {
     @Config.GuiShowServerValue
     private final int netherMaxLevels;
 
+    @Config.GuiCategory(CATEGORY_RENDER_DISTANCE)
+    private final boolean clientSideCaching;
+
     private final @NonNull Performance performance;
     private final @NonNull Compatibility compatibility;
     private final @NonNull Quality quality;
@@ -192,6 +196,7 @@ public final class FP2Config implements Cloneable<FP2Config> {
         this.cutoffDistance = 256;
         this.autoCutoffDistance = true;
         this.netherMaxLevels = 3;
+        this.clientSideCaching = true;
 
         this.performance = new Performance();
         this.compatibility = new Compatibility();
@@ -279,6 +284,7 @@ public final class FP2Config implements Cloneable<FP2Config> {
                 this.cutoffDistance,
                 this.autoCutoffDistance,
                 this.netherMaxLevels,
+                this.clientSideCaching,
                 this.performance.clone(),
                 this.compatibility.clone(),
                 this.quality.clone(),

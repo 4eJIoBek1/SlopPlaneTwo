@@ -21,6 +21,7 @@ package net.daporkchop.fp2.core.engine.server.scale;
 
 import lombok.NonNull;
 import net.daporkchop.fp2.api.world.registry.FExtendedStateRegistryData;
+import net.daporkchop.fp2.api.world.registry.FGameRegistry;
 import net.daporkchop.fp2.core.engine.Tile;
 import net.daporkchop.fp2.core.engine.TileData;
 import net.daporkchop.fp2.core.engine.TilePos;
@@ -270,6 +271,10 @@ public class VoxelScalerClustering extends AbstractVoxelGenerator implements IFa
 
     public VoxelScalerClustering(@NonNull IFarLevelServer world, @NonNull IFarTileProvider provider) {
         super(world, provider);
+    }
+
+    public VoxelScalerClustering(@NonNull FGameRegistry registry, int seaLevel) {
+        super(registry, seaLevel);
     }
 
     @Override

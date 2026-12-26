@@ -20,6 +20,7 @@
 package net.daporkchop.fp2.core.engine.server.gen.exact;
 
 import lombok.NonNull;
+import net.daporkchop.fp2.api.world.registry.FGameRegistry;
 import net.daporkchop.fp2.core.engine.api.server.IFarTileProvider;
 import net.daporkchop.fp2.core.server.world.level.IFarLevelServer;
 
@@ -29,5 +30,9 @@ import net.daporkchop.fp2.core.server.world.level.IFarLevelServer;
 public class VanillaVoxelGenerator extends AbstractExactVoxelGenerator {
     public VanillaVoxelGenerator(@NonNull IFarLevelServer world, @NonNull IFarTileProvider provider) {
         super(world, provider);
+    }
+
+    public VanillaVoxelGenerator(@NonNull FGameRegistry registry, int seaLevel) {
+        super(registry, seaLevel);
     }
 }

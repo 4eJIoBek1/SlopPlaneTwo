@@ -161,7 +161,15 @@ public class DefaultTileStorage implements FTileStorage {
         }
     }
 
+    public static FStorageItemFactory<FTileStorage> factory() {
+        return factoryInternal(null);
+    }
+
     public static FStorageItemFactory<FTileStorage> factory(@NonNull TileProvider tileProvider) {
+        return factoryInternal(tileProvider);
+    }
+
+    private static FStorageItemFactory<FTileStorage> factoryInternal(TileProvider tileProvider) {
         //build the token for the current tile storage
         byte[] currentToken;
         {
@@ -245,7 +253,7 @@ public class DefaultTileStorage implements FTileStorage {
             .weakValues()
             .build(CacheLoader.from(pos -> new DefaultTileHandle(pos, this)));
 
-    protected DefaultTileStorage(@NonNull TileProvider tileProvider, @NonNull FStorageInternal storageInternal) {
+    protected DefaultTileStorage(TileProvider tileProvider, @NonNull FStorageInternal storageInternal) {
         this.tileProvider = tileProvider;
 
         this.storageInternal = storageInternal;

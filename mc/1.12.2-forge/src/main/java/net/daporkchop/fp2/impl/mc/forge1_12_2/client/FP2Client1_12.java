@@ -39,6 +39,7 @@ import net.daporkchop.fp2.impl.mc.forge1_12_2.FP2Forge1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.at.client.ATMinecraft1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.asm.interfaz.client.network.IMixinNetHandlerPlayClient1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.client.gui.GuiContext1_12;
+import net.daporkchop.fp2.impl.mc.forge1_12_2.client.player.FarPlayerClient1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.client.render.RenderManager1_12;
 import net.daporkchop.fp2.impl.mc.forge1_12_2.util.ResourceProvider1_12;
 import net.daporkchop.lib.unsafe.PUnsafe;
@@ -262,6 +263,11 @@ public class FP2Client1_12 extends FP2Client {
     public void clientTick(TickEvent.ClientTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             this.syncAutoCutoffDistance();
+            this.currentPlayer().ifPresent(player -> {
+                if (player instanceof FarPlayerClient1_12) {
+                    ((FarPlayerClient1_12) player).clientOnlyManager().onClientTick();
+                }
+            });
         }
     }
 

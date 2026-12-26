@@ -25,8 +25,8 @@ The name is in reference to [Foghrye4's CWGFarPlaneView](https://www.curseforge.
 <summary><strong>Forge</strong> <em>(Cleanroom also works — tested on Cleanroom 0.7.16-alpha / Java 25 + LWJGL 3; MixinBooter is already built into Cleanroom)</em></summary>
 
 <dl><dd>
-<details>
-<summary><strong>Supported mods</strong></summary>
+
+**Supported mods**
 
 - [OptiFine](https://optifine.net/) (`1.12.2_HD_U_G5`, including shader packs)
 - [Cubic Chunks](https://github.com/OpenCubicChunks/CubicChunks)
@@ -38,7 +38,6 @@ The name is in reference to [Foghrye4's CWGFarPlaneView](https://www.curseforge.
 - [IndustrialCraft 2](https://www.curseforge.com/minecraft/mc-mods/industrial-craft) (`2.8.221-ex112`, `ic2:te` TileEntity LOD state resolution, all cable/pipe variants, CF foam/walls)
 - [Valkyrien Skies 1](https://github.com/ValkyrienSkies) (`valkyrienskies 1.1.7`, `vs_world 1.0.0`, `vs_control 1.1.1` — shipyard chunk isolation, biome array NPE fix, translucent/stencil render ordering, LOD visibility filtering for non-cube/TESR blocks)
 
-</details>
 </dd></dl>
 
 </details>

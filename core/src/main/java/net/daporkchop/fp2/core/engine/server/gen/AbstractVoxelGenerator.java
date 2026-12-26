@@ -89,4 +89,15 @@ public abstract class AbstractVoxelGenerator implements IFarGenerator {
 
         this.seaLevel = world.seaLevel();
     }
+
+    public AbstractVoxelGenerator(@NonNull FGameRegistry registry, int seaLevel) {
+        this.world = null;
+        this.provider = null;
+
+        this.registry = registry;
+        this.extendedBiomeRegistryData = this.registry.extendedBiomeRegistryData();
+        this.extendedStateRegistryData = this.registry.extendedStateRegistryData();
+
+        this.seaLevel = seaLevel;
+    }
 }

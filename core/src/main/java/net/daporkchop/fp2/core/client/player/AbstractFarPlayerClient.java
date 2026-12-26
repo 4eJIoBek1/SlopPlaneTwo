@@ -103,7 +103,15 @@ public abstract class AbstractFarPlayerClient<F extends FP2Core> implements IFar
 
         this.fp2().log().info("received server handshake");
 
+        this.onHandshakeReceived();
         this.trySendInitialConfig();
+    }
+
+    /**
+     * Hook invoked when a remote FP2 server handshake arrives.
+     */
+    @CalledWithMonitor
+    protected void onHandshakeReceived() {
     }
 
     @CalledWithMonitor

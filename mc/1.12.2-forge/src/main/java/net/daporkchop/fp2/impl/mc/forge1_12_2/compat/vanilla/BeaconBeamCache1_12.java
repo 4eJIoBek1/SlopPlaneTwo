@@ -185,6 +185,52 @@ public final class BeaconBeamCache1_12 {
         return DIMENSIONS.get(dimId);
     }
 
+    /**
+     * Binds a persistent client-only beacon cache file for a remote multiplayer dimension and loads any previously cached beacons.
+     */
+    public static void bindClientCacheFile(int dimId, @NonNull Path file) {
+        DimensionBeacons existing = DIMENSIONS.get(dimId);
+        if (existing != null && existing.serverWorld != null) {
+            return; // owned by integrated/local WorldServer
+        }
+        DimensionBeacons dim = new DimensionBeacons();
+        dim.saveFile = file;
+        loadFromDisk(dim, file);
+        DimensionBeacons prev = DIMENSIONS.put(dimId, dim);
+        if (prev != null && prev != dim) {
+            synchronized (prev.chunkLock) {
+                prev.unloaded = true;
+            }
+            if (prev.saveFile != null) {
+                saveToDisk(prev);
+            }
+        }
+    }
+
+    /**
+     * Persists any dirty client-only beacon cache entries for the given dimension.
+     */
+    public static void flushClientCacheFile(int dimId) {
+        DimensionBeacons dim = DIMENSIONS.get(dimId);
+        if (dim != null && dim.serverWorld == null && dim.saveFile != null) {
+            saveToDisk(dim);
+        }
+    }
+
+    /**
+     * Saves and clears a client-only beacon cache for the given dimension if bound to {@code file}.
+     */
+    public static void unbindClientCacheFile(int dimId, @NonNull Path file) {
+        DimensionBeacons dim = DIMENSIONS.get(dimId);
+        if (dim != null && dim.serverWorld == null && file.equals(dim.saveFile)) {
+            synchronized (dim.chunkLock) {
+                dim.unloaded = true;
+            }
+            saveToDisk(dim);
+            DIMENSIONS.remove(dimId, dim);
+        }
+    }
+
     private static DimensionBeacons getOrCreateDimension(int dimId) {
         return DIMENSIONS.computeIfAbsent(dimId, k -> new DimensionBeacons());
     }
@@ -614,10 +660,13 @@ public final class BeaconBeamCache1_12 {
                 saveToDisk(dim);
                 DIMENSIONS.remove(dimId, dim);
             }
-        } else if (dim.serverWorld == null && dim.saveFile == null) {
-            // Client-only (multiplayer): clear cached beacons when leaving the dimension/server
+        } else if (dim.serverWorld == null) {
+            // Client-only (multiplayer): flush (if bound to a server cache file) and clear cached beacons when leaving the dimension/server
             synchronized (dim.chunkLock) {
                 dim.unloaded = true;
+            }
+            if (dim.saveFile != null) {
+                saveToDisk(dim);
             }
             DIMENSIONS.remove(dimId, dim);
         }
