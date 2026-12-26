@@ -1,0 +1,188 @@
+#PARSE_ESCAPES
+
+#
+# Форматирование чисел
+#
+
+fp2.util.numberFormat.bytes.0=%sБ
+fp2.util.numberFormat.bytes.1=%sКиБ
+fp2.util.numberFormat.bytes.2=%sМиБ
+fp2.util.numberFormat.bytes.3=%sГиБ
+fp2.util.numberFormat.bytes.4=%sТиБ
+fp2.util.numberFormat.bytes.5=%sПиБ
+fp2.util.numberFormat.bytes.6=%sЭиБ
+
+fp2.util.numberFormat.time.nanoseconds=%sнс
+fp2.util.numberFormat.time.microseconds=%sмкс
+fp2.util.numberFormat.time.milliseconds=%sмс
+fp2.util.numberFormat.time.seconds=%sс
+fp2.util.numberFormat.time.minutes=%sмин
+fp2.util.numberFormat.time.hours=%sч
+fp2.util.numberFormat.time.days=%sд
+
+#
+# Интерфейс
+#
+
+fp2.gui.buttonFP2Options=FP2
+
+fp2.gui.ellipsis=...
+
+#
+# Горячие клавиши
+#
+
+key.categories.fp2.debug=Отладка FP2
+key.fp2.debug.reloadShaders=Перезагрузить шейдеры
+key.fp2.debug.dropPieces=Сбросить все загруженные тайлы
+key.fp2.debug.toggleVanillaRender=Переключить ванильный рендер мира
+key.fp2.debug.rebuildUVs=Пересобрать UV-координаты дальних текстур
+
+#
+# Настройки
+#
+
+fp2.config.property.format=%s: %s
+
+fp2.config.boolean.true=§aВкл.§r
+fp2.config.boolean.false=§cВыкл.§r
+
+fp2.config.enum.selected.true=%s §o(выбрано)§r
+fp2.config.enum.selected.false=%s
+
+fp2.config.slider.format=%s
+
+fp2.config.old.tooltip=Сохранённое значение: %s
+fp2.config.default.tooltip=По умолчанию: %s
+fp2.config.server.tooltip=Значение сервера: %s
+fp2.config.range.tooltip=Минимум: %1$s\nМаксимум: %2$s
+
+fp2.config.moreOptions.tooltip=ПКМ для дополнительных опций.
+fp2.config.moreOptions.resetOld=Сбросить к сохранённому значению
+fp2.config.moreOptions.resetDefault=Сбросить по умолчанию
+
+fp2.config.restartRequired.tooltip.WORLD=§cЧтобы изменения вступили в силу, требуется перезайти в мир!
+fp2.config.restartRequired.tooltip.GAME=§cЧтобы изменения вступили в силу, требуется перезапустить игру!
+fp2.config.restartRequired.dialog.title.WORLD=Требуется перезагрузка мира
+fp2.config.restartRequired.dialog.message.WORLD=Для применения одной или нескольких изменённых настроек необходимо перезайти в текущий мир.
+fp2.config.restartRequired.dialog.title.GAME=Требуется перезапуск Minecraft
+fp2.config.restartRequired.dialog.message.GAME=Для применения одной или нескольких изменённых настроек необходимо перезапустить Minecraft.
+fp2.config.restartRequired.dialog.confirm=Понятно
+
+fp2.config.menu.title=Настройки FarPlaneTwo
+
+fp2.config.menu.renderDistance.category=Дальность прорисовки
+fp2.config.menu.maxLevels=Уровни LoD
+fp2.config.menu.maxLevels.tooltip=Количество уровней детализации.\nПервый уровень имеет радиус §o<Дистанция отсечения>§r и отрисовывается с максимальным качеством. Каждый следующий уровень имеет вдвое больший радиус и вдвое меньшее качество по сравнению с предыдущим.\nУвеличение этого значения на 1 удваивает радиус прорисовки FP2.
+fp2.config.menu.limitMaxLevelsByVram=Лимит LoD по VRAM
+fp2.config.menu.limitMaxLevelsByVram.tooltip=Автоматически ограничивает §o<Уровни LoD>§r так, чтобы оценка потребления видеопамяти FP2 оставалась в безопасных пределах (оставляя запас для Minecraft, OptiFine и шейдеров).
+fp2.config.menu.cutoffDistance=Дистанция отсечения
+fp2.config.menu.cutoffDistance.valueFormat=%s блоков
+fp2.config.menu.cutoffDistance.tooltip=Радиус (в блоках) уровня с максимальной детализацией.\nЭто значение удваивается для каждого следующего уровня: например, 256 означает радиус 256 блоков для максимального уровня, 512 блоков для уровня 1/2, 1024 блока для уровня 1/4 и т. д.
+fp2.config.menu.autoCutoffDistance=Авто-отсечение
+fp2.config.menu.autoCutoffDistance.tooltip=Автоматически устанавливает §o<Дистанция отсечения>§r равной 1.5× от ванильной дальности прорисовки при её изменении.
+fp2.config.menu.netherMaxLevels=Уровни LoD в Незере
+fp2.config.menu.netherMaxLevels.valueFormat=%s ур.
+fp2.config.menu.netherMaxLevels.tooltip=Количество уровней детализации в измерениях без грубого генератора (например, Незер по умолчанию или измерения из модов).\nТакие измерения используют точную (ванильную) генерацию для дальнего рельефа, поэтому каждый дополнительный уровень вчетверо увеличивает число чанков, которые нужно сгенерировать и сохранить в мире.\nЕсли в разделе «Качество» включён §o<Грубый генератор Незера>§r, ванильный Незер игнорирует этот лимит и использует §o<Уровни LoD>§r (другие модовые измерения без грубого генератора по-прежнему ограничены этим значением).\nНе превышает §o<Уровни LoD>§r.
+fp2.config.menu.clientSideCaching=Клиентский кэш
+fp2.config.menu.clientSideCaching.tooltip=Кэширует чанки, полученные с серверов без FarPlaneTwo, в папку §o.minecraft/fp2_server_data§r, чтобы посещённые места оставались видны за пределами ванильной прорисовки.\nАвтоматически разделяет миры за прокси-серверами (BungeeCord/Velocity).\nНе влияет на одиночную игру и серверы с установленным FarPlaneTwo.
+
+fp2.config.menu.labelEquivalentRenderDistance=Эквивалент дальности прорисовки: %1$s блоков (%2$s чанков)
+fp2.config.menu.labelApproximatePerformance=Оценка прироста производительности: %1$sx
+fp2.config.menu.labelApproximatePerformance.tooltip=§oОчень§r грубая оценка производительности FarPlaneTwo при отрисовке выбранной области (в воксельном режиме) по сравнению с ванильной отрисовкой той же области.\nЭто оценка для худшего случая — мира SkyGrid с Cubic Chunks. В реальных мирах прирост производительности почти наверняка будет заметно ниже.
+fp2.config.menu.labelApproximateVRAM=Оценка потребления VRAM: %1$s
+fp2.config.menu.labelVramCapActive=§bЛимит VRAM активен: уровни LoD ограничены до %1$s (бюджет %2$s из %3$s VRAM)
+fp2.config.menu.labelCutoffDistanceLessThanVanilla=§6Внимание: дистанция отсечения должна быть не меньше %1$sx ванильной дальности! Ваша текущая дальность — %2$s чанков (%3$s блоков), рекомендуемая дистанция отсечения — не менее %4$s блоков.
+fp2.config.menu.labelCutoffDistanceTooHigh=§6Внимание: дистанция отсечения слишком высока! Лучше уменьшить её и увеличить количество уровней LoD.
+fp2.config.menu.labelCutoffDistanceTooSmall=§cКритично: дистанция отсечения должна быть не менее %1$s блоков!
+
+fp2.config.menu.performance=Производительность
+fp2.config.menu.performance.title=Настройки производительности FarPlaneTwo
+
+fp2.config.menu.performance.client.category=Клиент
+fp2.config.menu.performance.gpuFrustumCulling=Отсечение на GPU
+fp2.config.menu.performance.gpuFrustumCulling.tooltip=Позволяет выполнять отсечение невидимой геометрии (frustum culling) на видеокарте вместо процессора.\nМожет заметно повысить FPS, особенно на мощных видеокартах.
+fp2.config.menu.performance.maxBakesProcessedPerFrame=Макс. сборок за кадр
+fp2.config.menu.performance.maxBakesProcessedPerFrame.tooltip=Ограничивает максимальное число подготовленных тайлов, обрабатываемых клиентом за один кадр.\nУвеличение ускоряет отображение данных от сервера ценой микрофризов при загрузке мира. Уменьшение снижает или убирает фризы, но увеличивает задержку обновления тайлов и расход памяти клиента.
+fp2.config.menu.performance.parallelShaderCompile=Паралл. компиляция шейдеров
+fp2.config.menu.performance.parallelShaderCompile.tooltip=Если драйвер видеокарты поддерживает, использует несколько потоков для компиляции шейдеров.\nМожет слегка ускорить запуск игры и смену ресурспаков ценой временного увеличения расхода ОЗУ. Отключите при нехватке памяти.
+fp2.config.menu.performance.renderQuads=Рендер квадами
+fp2.config.menu.performance.renderQuads.tooltip=Если поддерживается, рисует рельеф четырёхугольниками (квадами) вместо треугольников.\nСлегка снижает потребление VRAM и может немного повысить FPS. Однако на некоторых видеокартах производительность может ухудшиться.
+
+fp2.config.menu.performance.threads.category=Многопоточность
+fp2.config.menu.performance.trackingThreads=Потоки отслеживания
+fp2.config.menu.performance.trackingThreads.tooltip=Количество потоков для отслеживания того, какая часть рельефа видна игрокам.\nЕсли это не сервер с большим числом игроков, большое значение не требуется.
+fp2.config.menu.performance.terrainThreads=Потоки рельефа
+fp2.config.menu.performance.terrainThreads.tooltip=Количество потоков для загрузки, сохранения, генерации и упрощения рельефа.\nЭти потоки выполняют основную работу мода. Рекомендуется задавать немного меньше числа ядер процессора — около 75%%.
+fp2.config.menu.performance.bakeThreads=Потоки рендера
+fp2.config.menu.performance.bakeThreads.tooltip=Количество потоков на клиенте для подготовки данных рельефа к отрисовке.
+
+fp2.config.menu.compatibility=Совместимость
+fp2.config.menu.compatibility.title=Настройки совместимости FarPlaneTwo
+
+fp2.config.menu.compatibility.client.category=Клиент
+fp2.config.menu.compatibility.reversedZ=Проекция Reversed-Z
+fp2.config.menu.compatibility.reversedZ.tooltip=Использовать ли на клиенте матрицу проекции Reversed-Z.\nВключение устраняет большую часть Z-файтинга (мерцания) на дальнем рельефе, но может конфликтовать с другими модами, влияющими на рендер.
+
+fp2.config.menu.compatibility.clientWorkarounds.category=Обходные пути (клиент)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding=Выравнивание вершин (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.title=Обходной путь — Выравнивание вершин (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.tooltip=Обходной путь для проблемы официального драйвера AMD, вызывающей сильное падение производительности, когда атрибут вершины не выровнен по границе 4 байт.
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking=Сломанный MultiDraw (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.title=Обходной путь — Сломанный MultiDraw (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.tooltip=Обходной путь для проблемы официального драйвера Intel, из-за которой команды multidraw работают крайне нестабильно.\nВ частности: мерцание, отрисовка в неверных позициях, порча памяти, вылеты драйвера и т. д.
+
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO=§bАвто§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO.tooltip=Автоматически определяет необходимость этого обходного пути по данным вашей системы.
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED=§aВкл.§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED.tooltip=Принудительно включает этот обходной путь независимо от того, нужен ли он.\nМожет без необходимости снижать производительность на системах, где он не требуется.
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED=§cВыкл.§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED.tooltip=Принудительно отключает этот обходной путь, даже если он необходим.\nМожет привести к неожиданным ошибкам и артефактам на системах, где он требуется.
+
+fp2.config.menu.debug=Отладка
+fp2.config.menu.debug.tooltip=Эти опции предназначены для отладки FarPlaneTwo.\n§c§lВсе опции в этой категории ничего не делают без режима отладки! Чтобы включить его, добавьте §c§o-Dfp2.debug=true §c§lв аргументы запуска JVM. Если вы не знаете, что это значит, не трогайте эту категорию.
+fp2.config.menu.debug.title=Настройки отладки FarPlaneTwo
+
+fp2.config.menu.debug.client.category=Клиент
+fp2.config.menu.debug.backfaceCulling=Отсечение обратных граней
+fp2.config.menu.debug.backfaceCulling.tooltip=Позволяет GPU отбрасывать треугольники, видимые только с обратной стороны.
+fp2.config.menu.debug.vanillaTerrainRendering=Ванильный рендер мира
+fp2.config.menu.debug.vanillaTerrainRendering.tooltip=Скрывает ванильный рельеф, чтобы отображалась только геометрия FP2.
+fp2.config.menu.debug.levelZeroRendering=Рендер уровня 0
+fp2.config.menu.debug.levelZeroRendering.tooltip=Если выключено, FP2 не будет отрисовывать рельеф максимального уровня детализации.
+fp2.config.menu.debug.debugColors=Отладочные цвета
+fp2.config.menu.debug.debugColors.title=Отладочные цвета
+fp2.config.menu.debug.debugColors.tooltip=Окрашивает рельеф FP2 в разные цвета для диагностики.
+
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED=Выкл.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED.tooltip=Отладочная окраска выключена; рельеф FP2 рисуется обычно.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL=Уровень тайла
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL.tooltip=Окрашивает тайлы в зависимости от уровня детализации.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION=Позиция тайла
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION.tooltip=Окрашивает тайлы в шахматном порядке в зависимости от позиции и уровня детализации.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL=Нормали
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL.tooltip=Окрашивает отдельные треугольники по вектору нормали.
+
+fp2.config.menu.debug.server.category=Сервер
+fp2.config.menu.debug.exactGeneration=Точная генерация
+fp2.config.menu.debug.exactGeneration.tooltip=Позволяет FP2 использовать точную генерацию там, где ванильный рельеф уже существует.\nПри отключении везде будет использоваться грубый генератор, а обновления рельефа остановятся. Если грубого генератора нет, ничего не загрузится.
+fp2.config.menu.debug.levelZeroTracking=Отслеживание уровня 0
+fp2.config.menu.debug.levelZeroTracking.tooltip=Если выключено, FP2 не будет отслеживать тайлы максимального уровня детализации.
+
+fp2.config.menu.quality=Качество
+fp2.config.menu.quality.title=Настройки качества FarPlaneTwo
+
+fp2.config.menu.quality.client.category=Клиент
+fp2.config.menu.quality.forceBlockyMesh=Только блочный меш
+fp2.config.menu.quality.forceBlockyMesh.tooltip=Отрисовывает рельеф FP2 на всех уровнях детализации строго кубическими блоками, без сглаженных наклонов.
+
+fp2.config.menu.quality.server.category=Сервер
+fp2.config.menu.quality.netherRoughGenerator=Грубый генератор Незера
+fp2.config.menu.quality.netherRoughGenerator.tooltip=Включает грубую генерацию рельефа для ванильного Незера, игнорируя §o<Уровни LoD в Незере>§r и используя §o<Уровни LoD>§r.\nПримечание: другие измерения из модов без грубого генератора по-прежнему используют §o<Уровни LoD в Незере>§r.
+
+#
+# Разная отладка
+#
+
+fp2.debug.debugModeNotEnabled.client=Режим отладки FP2 не включён на сервере!
+fp2.debug.debugModeNotEnabled.server=Режим отладки FP2 не включён на клиенте!

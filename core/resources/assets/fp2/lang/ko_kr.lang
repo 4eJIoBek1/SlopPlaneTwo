@@ -1,0 +1,188 @@
+#PARSE_ESCAPES
+
+#
+# 숫자 형식
+#
+
+fp2.util.numberFormat.bytes.0=%sB
+fp2.util.numberFormat.bytes.1=%sKiB
+fp2.util.numberFormat.bytes.2=%sMiB
+fp2.util.numberFormat.bytes.3=%sGiB
+fp2.util.numberFormat.bytes.4=%sTiB
+fp2.util.numberFormat.bytes.5=%sPiB
+fp2.util.numberFormat.bytes.6=%sEiB
+
+fp2.util.numberFormat.time.nanoseconds=%sns
+fp2.util.numberFormat.time.microseconds=%sμs
+fp2.util.numberFormat.time.milliseconds=%sms
+fp2.util.numberFormat.time.seconds=%s초
+fp2.util.numberFormat.time.minutes=%s분
+fp2.util.numberFormat.time.hours=%s시간
+fp2.util.numberFormat.time.days=%s일
+
+#
+# GUI
+#
+
+fp2.gui.buttonFP2Options=FP2
+
+fp2.gui.ellipsis=...
+
+#
+# 단축키
+#
+
+key.categories.fp2.debug=FP2 디버그
+key.fp2.debug.reloadShaders=셰이더 다시 불러오기
+key.fp2.debug.dropPieces=불러온 타일 모두 비우기
+key.fp2.debug.toggleVanillaRender=바닐라 지형 렌더링 전환
+key.fp2.debug.rebuildUVs=원거리 텍스처 UV 재생성
+
+#
+# 설정 옵션
+#
+
+fp2.config.property.format=%s: %s
+
+fp2.config.boolean.true=§a켜짐§r
+fp2.config.boolean.false=§c꺼짐§r
+
+fp2.config.enum.selected.true=%s §o(선택됨)§r
+fp2.config.enum.selected.false=%s
+
+fp2.config.slider.format=%s
+
+fp2.config.old.tooltip=저장된 값: %s
+fp2.config.default.tooltip=기본값: %s
+fp2.config.server.tooltip=서버 값: %s
+fp2.config.range.tooltip=최소: %1$s\n최대: %2$s
+
+fp2.config.moreOptions.tooltip=우클릭으로 추가 옵션 보기.
+fp2.config.moreOptions.resetOld=저장된 값으로 되돌리기
+fp2.config.moreOptions.resetDefault=기본값으로 되돌리기
+
+fp2.config.restartRequired.tooltip.WORLD=§c이 옵션을 적용하려면 월드를 다시 불러와야 합니다!
+fp2.config.restartRequired.tooltip.GAME=§c이 옵션을 적용하려면 게임을 재시작해야 합니다!
+fp2.config.restartRequired.dialog.title.WORLD=월드 다시 불러오기 필요
+fp2.config.restartRequired.dialog.message.WORLD=변경된 설정 중 하나 이상을 적용하려면 현재 월드를 다시 불러와야 합니다.
+fp2.config.restartRequired.dialog.title.GAME=Minecraft 재시작 필요
+fp2.config.restartRequired.dialog.message.GAME=변경된 설정 중 하나 이상을 적용하려면 Minecraft를 재시작해야 합니다.
+fp2.config.restartRequired.dialog.confirm=이해했습니다
+
+fp2.config.menu.title=FarPlaneTwo 설정
+
+fp2.config.menu.renderDistance.category=렌더 거리
+fp2.config.menu.maxLevels=LoD 단계 수
+fp2.config.menu.maxLevels.tooltip=사용할 세부 단계(LoD)의 수입니다.\n첫 번째 단계의 반경은 §o<전환 거리>§r이며 최고 품질로 렌더링됩니다. 이후 단계마다 반경은 두 배가 되고 품질은 절반이 됩니다.\n이 값을 1 늘리면 FP2의 렌더링 반경이 두 배가 됩니다.
+fp2.config.menu.limitMaxLevelsByVram=VRAM에 따라 LoD 제한
+fp2.config.menu.limitMaxLevelsByVram.tooltip=FP2의 예상 VRAM 사용량이 안전한 GPU 메모리 한도 내에 머물도록 §o<LoD 단계 수>§r를 자동으로 제한합니다(Minecraft, OptiFine, 셰이더 여유 공간 확보).
+fp2.config.menu.cutoffDistance=전환 거리
+fp2.config.menu.cutoffDistance.valueFormat=%s블록
+fp2.config.menu.cutoffDistance.tooltip=최고 세부 단계의 반경(블록 단위)입니다.\n이후 단계마다 이 값이 두 배로 늘어납니다. 예: 256이면 최고 단계는 반경 256블록, 1/2 단계는 512블록, 1/4 단계는 1024블록입니다.
+fp2.config.menu.autoCutoffDistance=자동 전환 거리
+fp2.config.menu.autoCutoffDistance.tooltip=바닐라 렌더 거리가 변경될 때마다 §o<전환 거리>§r를 바닐라 렌더 거리의 1.5배에 자동으로 맞춥니다.
+fp2.config.menu.netherMaxLevels=네더 LoD 단계 수
+fp2.config.menu.netherMaxLevels.valueFormat=%s단계
+fp2.config.menu.netherMaxLevels.tooltip=간이 생성기가 없는 차원(예: 기본 네더 또는 모드 차원)에서 사용할 세부 단계 수입니다.\n이러한 차원은 원거리 지형에 정확한(바닐라) 생성을 사용하므로 단계가 하나 늘 때마다 생성 및 저장할 청크 수가 4배가 됩니다.\n품질 설정에서 §o<네더 간이 생성기>§r를 켜면 바닐라 네더는 이 제한을 무시하고 §o<LoD 단계 수>§r를 사용합니다(간이 생성기가 없는 다른 모드 차원은 계속 제한됩니다).\n이 값은 §o<LoD 단계 수>§r로 제한됩니다.
+fp2.config.menu.clientSideCaching=클라이언트 측 캐싱
+fp2.config.menu.clientSideCaching.tooltip=FarPlaneTwo가 설치되지 않은 서버에서 받은 청크를 §o.minecraft/fp2_server_data§r에 저장하여 방문한 지역이 바닐라 렌더 거리 밖에서도 보이게 합니다.\n프록시 서버(BungeeCord/Velocity) 뒤의 월드를 자동으로 구분합니다.\n싱글플레이어 및 FarPlaneTwo가 설치된 서버에서는 작동하지 않습니다.
+
+fp2.config.menu.labelEquivalentRenderDistance=동등 렌더 거리: %1$s블록 (%2$s청크)
+fp2.config.menu.labelApproximatePerformance=예상 성능 향상: %1$sx
+fp2.config.menu.labelApproximatePerformance.tooltip=현재 설정된 영역을(복셀 모드로) 렌더링할 때 FarPlaneTwo의 성능을 동일한 영역의 바닐라 렌더링과 비교한 §o매우§r 대략적인 추정치입니다.\nCubic Chunks를 쓰는 SkyGrid 월드 기준의 최악 시나리오이며, 실제 월드에서는 성능 향상이 거의 확실히 훨씬 낮습니다.
+fp2.config.menu.labelApproximateVRAM=예상 VRAM 사용량: %1$s
+fp2.config.menu.labelVramCapActive=§bVRAM 제한 활성: LoD 단계가 %1$s(으)로 제한됨 (예산 %2$s / %3$s VRAM)
+fp2.config.menu.labelCutoffDistanceLessThanVanilla=§6경고: 전환 거리는 바닐라 렌더 거리의 최소 %1$sx 이상이어야 합니다! 현재 렌더 거리는 %2$s청크(%3$s블록)이며, 권장 최소값은 %4$s블록입니다.
+fp2.config.menu.labelCutoffDistanceTooHigh=§6경고: 전환 거리가 매우 높습니다! 값을 낮추고 대신 LoD 단계 수를 늘리는 것을 고려해 보세요.
+fp2.config.menu.labelCutoffDistanceTooSmall=§c심각: 전환 거리는 최소 %1$s블록 이상이어야 합니다!
+
+fp2.config.menu.performance=성능
+fp2.config.menu.performance.title=FarPlaneTwo 성능 설정
+
+fp2.config.menu.performance.client.category=클라이언트
+fp2.config.menu.performance.gpuFrustumCulling=GPU 절두체 컬링
+fp2.config.menu.performance.gpuFrustumCulling.tooltip=절두체 컬링을 CPU 대신 GPU에서 수행합니다.\n특히 고사양 GPU에서 FPS를 크게 높일 수 있습니다.
+fp2.config.menu.performance.maxBakesProcessedPerFrame=프레임당 최대 베이크 처리
+fp2.config.menu.performance.maxBakesProcessedPerFrame.tooltip=클라이언트가 한 프레임에 처리할 수 있는 최대 준비된 타일 수입니다.\n값을 높이면 서버 데이터 반영이 빨라지지만 로딩 시 끊김이 생길 수 있습니다. 낮추면 끊김이 줄어들지만 업데이트 지연과 클라이언트 메모리 사용량이 늘어납니다.
+fp2.config.menu.performance.parallelShaderCompile=병렬 셰이더 컴파일
+fp2.config.menu.performance.parallelShaderCompile.tooltip=그래픽 드라이버가 지원하면 여러 스레드로 셰이더를 컴파일합니다.\n게임 시작과 리소스 팩 전환이 약간 빨라지지만 컴파일 중 RAM 사용량이 일시적으로 증가합니다. RAM이 부족하면 끄세요.
+fp2.config.menu.performance.renderQuads=사각형(쿼드) 렌더링
+fp2.config.menu.performance.renderQuads.tooltip=지원되는 경우 삼각형 대신 사각형(쿼드)으로 지형을 그립니다.\nVRAM 사용량이 약간 줄고 FPS가 소폭 오를 수 있지만, 일부 GPU에서는 오히려 느려질 수 있습니다.
+
+fp2.config.menu.performance.threads.category=멀티스레딩
+fp2.config.menu.performance.trackingThreads=추적 스레드
+fp2.config.menu.performance.trackingThreads.tooltip=플레이어에게 보이는 지형을 추적할 스레드 수입니다.\n플레이어가 매우 많은 서버가 아니라면 높게 설정할 필요가 없습니다.
+fp2.config.menu.performance.terrainThreads=지형 스레드
+fp2.config.menu.performance.terrainThreads.tooltip=지형을 불러오고 저장하고 생성하고 단순화하는 스레드 수입니다.\n이 스레드들이 모드의 핵심 작업을 수행합니다. CPU 코어 수의 약 75%% 정도가 적당합니다.
+fp2.config.menu.performance.bakeThreads=렌더 스레드
+fp2.config.menu.performance.bakeThreads.tooltip=클라이언트에서 렌더링용 지형 데이터를 준비하는 스레드 수입니다.
+
+fp2.config.menu.compatibility=호환성
+fp2.config.menu.compatibility.title=FarPlaneTwo 호환성 설정
+
+fp2.config.menu.compatibility.client.category=클라이언트
+fp2.config.menu.compatibility.reversedZ=Reversed-Z 투영
+fp2.config.menu.compatibility.reversedZ.tooltip=클라이언트에서 Reversed-Z 투영 행렬을 사용할지 여부입니다.\n활성화하면 원거리 지형의 Z-파이팅(깜빡임) 대부분을 방지하지만, 렌더링에 영향을 주는 다른 모드와 충돌할 수 있습니다.
+
+fp2.config.menu.compatibility.clientWorkarounds.category=클라이언트 임시 해결책
+fp2.config.menu.compatibility.workaroundAmdVertexPadding=정점 패딩 (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.title=임시 해결책 - 정점 패딩 (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.tooltip=정점 속성이 4바이트 경계에 정렬되지 않았을 때 심각한 성능 저하가 발생하는 AMD 공식 드라이버 문제를 우회합니다.
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking=MultiDraw 오류 (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.title=임시 해결책 - MultiDraw 오류 (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.tooltip=MultiDraw 그리기 명령이 심각하게 오작동하는 Intel 공식 드라이버 문제를 우회합니다.\n구체적으로 깜빡임, 잘못된 위치 렌더링, 메모리 손상, 드라이버 충돌 등이 발생합니다.
+
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO=§b자동§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO.tooltip=감지된 시스템 정보를 바탕으로 이 해결책의 필요 여부를 자동으로 결정합니다.
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED=§a활성화§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED.tooltip=필요 여부와 관계없이 이 해결책을 강제로 활성화합니다.\n필요 없는 시스템에서는 불필요하게 성능이 저하될 수 있습니다.
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED=§c비활성화§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED.tooltip=필요하더라도 이 해결책을 강제로 비활성화합니다.\n영향을 받는 시스템에서 예기치 않은 오류가 발생할 수 있습니다.
+
+fp2.config.menu.debug=디버그
+fp2.config.menu.debug.tooltip=FarPlaneTwo 디버깅용 옵션입니다.\n§c§l디버그 모드가 꺼져 있으면 이 카테고리의 모든 옵션은 작동하지 않습니다! 켜려면 JVM 실행 인자에 §c§o-Dfp2.debug=true §c§l을 추가하세요. 무슨 뜻인지 모른다면 건드리지 마세요.
+fp2.config.menu.debug.title=FarPlaneTwo 디버그 설정
+
+fp2.config.menu.debug.client.category=클라이언트
+fp2.config.menu.debug.backfaceCulling=뒷면 컬링
+fp2.config.menu.debug.backfaceCulling.tooltip=GPU가 뒷면에서만 보이는 삼각형을 제외할 수 있게 합니다.
+fp2.config.menu.debug.vanillaTerrainRendering=바닐라 지형 렌더링
+fp2.config.menu.debug.vanillaTerrainRendering.tooltip=바닐라 지형을 숨겨 FP2가 추가한 지형만 보이도록 합니다.
+fp2.config.menu.debug.levelZeroRendering=레벨 0 렌더링
+fp2.config.menu.debug.levelZeroRendering.tooltip=비활성화하면 FP2가 최고 세부 단계의 지형을 렌더링하지 않습니다.
+fp2.config.menu.debug.debugColors=디버그 색상
+fp2.config.menu.debug.debugColors.title=디버그 색상
+fp2.config.menu.debug.debugColors.tooltip=FP2 지형을 구분하기 쉽게 다른 색으로 표시합니다.
+
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED=꺼짐
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED.tooltip=디버그 색상을 사용하지 않고 FP2 지형을 정상적으로 렌더링합니다.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL=타일 단계
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL.tooltip=세부 단계에 따라 타일을 색칠합니다.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION=타일 위치
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION.tooltip=위치와 세부 단계에 따라 타일을 체커보드 무늬로 색칠합니다.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL=법선
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL.tooltip=각 삼각형을 법선 벡터에 따라 색칠합니다.
+
+fp2.config.menu.debug.server.category=서버
+fp2.config.menu.debug.exactGeneration=정확한 생성
+fp2.config.menu.debug.exactGeneration.tooltip=바닐라 지형이 이미 존재하는 곳에서 FP2가 정확한 생성을 수행하도록 허용합니다.\n비활성화하면 모든 곳에 간이 생성기를 강제하고 지형 업데이트를 중단합니다. 간이 생성기가 없으면 아무것도 불러오지 않습니다.
+fp2.config.menu.debug.levelZeroTracking=레벨 0 추적
+fp2.config.menu.debug.levelZeroTracking.tooltip=비활성화하면 FP2가 최고 세부 단계의 타일을 추적하지 않습니다.
+
+fp2.config.menu.quality=품질
+fp2.config.menu.quality.title=FarPlaneTwo 렌더 품질 설정
+
+fp2.config.menu.quality.client.category=클라이언트
+fp2.config.menu.quality.forceBlockyMesh=블록형 메시 강제
+fp2.config.menu.quality.forceBlockyMesh.tooltip=모든 세부 단계에서 경사진 형상을 무시하고 FP2 지형을 각진 블록 형태로 렌더링합니다.
+
+fp2.config.menu.quality.server.category=서버
+fp2.config.menu.quality.netherRoughGenerator=네더 간이 생성기
+fp2.config.menu.quality.netherRoughGenerator.tooltip=바닐라 네더에 간이 지형 생성을 활성화하며 §o<네더 LoD 단계 수>§r를 무시하고 §o<LoD 단계 수>§r를 사용합니다.\n참고: 간이 생성기가 없는 다른 모드 차원은 영향을 받지 않고 계속 §o<네더 LoD 단계 수>§r를 사용합니다.
+
+#
+# 기타 디버그
+#
+
+fp2.debug.debugModeNotEnabled.client=서버에서 FP2 디버그 모드가 활성화되어 있지 않습니다!
+fp2.debug.debugModeNotEnabled.server=클라이언트에서 FP2 디버그 모드가 활성화되어 있지 않습니다!

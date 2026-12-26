@@ -1,0 +1,188 @@
+#PARSE_ESCAPES
+
+#
+# Formato de números
+#
+
+fp2.util.numberFormat.bytes.0=%sB
+fp2.util.numberFormat.bytes.1=%sKiB
+fp2.util.numberFormat.bytes.2=%sMiB
+fp2.util.numberFormat.bytes.3=%sGiB
+fp2.util.numberFormat.bytes.4=%sTiB
+fp2.util.numberFormat.bytes.5=%sPiB
+fp2.util.numberFormat.bytes.6=%sEiB
+
+fp2.util.numberFormat.time.nanoseconds=%sns
+fp2.util.numberFormat.time.microseconds=%sμs
+fp2.util.numberFormat.time.milliseconds=%sms
+fp2.util.numberFormat.time.seconds=%ss
+fp2.util.numberFormat.time.minutes=%smin
+fp2.util.numberFormat.time.hours=%sh
+fp2.util.numberFormat.time.days=%sd
+
+#
+# Interfaz
+#
+
+fp2.gui.buttonFP2Options=FP2
+
+fp2.gui.ellipsis=...
+
+#
+# Controles
+#
+
+key.categories.fp2.debug=Depuración de FP2
+key.fp2.debug.reloadShaders=Recargar shaders
+key.fp2.debug.dropPieces=Descartar todas las piezas cargadas
+key.fp2.debug.toggleVanillaRender=Alternar renderizado vanilla del terreno
+key.fp2.debug.rebuildUVs=Reconstruir UV de texturas lejanas
+
+#
+# Opciones de configuración
+#
+
+fp2.config.property.format=%s: %s
+
+fp2.config.boolean.true=§aActivado§r
+fp2.config.boolean.false=§cDesactivado§r
+
+fp2.config.enum.selected.true=%s §o(seleccionado)§r
+fp2.config.enum.selected.false=%s
+
+fp2.config.slider.format=%s
+
+fp2.config.old.tooltip=Valor guardado: %s
+fp2.config.default.tooltip=Valor predeterminado: %s
+fp2.config.server.tooltip=Valor del servidor: %s
+fp2.config.range.tooltip=Mínimo: %1$s\nMáximo: %2$s
+
+fp2.config.moreOptions.tooltip=Clic derecho para más opciones.
+fp2.config.moreOptions.resetOld=Restablecer al valor guardado
+fp2.config.moreOptions.resetDefault=Restablecer al valor predeterminado
+
+fp2.config.restartRequired.tooltip.WORLD=§c¡Los cambios en esta opción requieren recargar el mundo!
+fp2.config.restartRequired.tooltip.GAME=§c¡Los cambios en esta opción requieren reiniciar el juego!
+fp2.config.restartRequired.dialog.title.WORLD=Se requiere recargar el mundo
+fp2.config.restartRequired.dialog.message.WORLD=Una o más opciones modificadas requieren recargar el mundo actual para surtir efecto.
+fp2.config.restartRequired.dialog.title.GAME=Se requiere reiniciar Minecraft
+fp2.config.restartRequired.dialog.message.GAME=Una o más opciones modificadas requieren reiniciar Minecraft para surtir efecto.
+fp2.config.restartRequired.dialog.confirm=Entendido
+
+fp2.config.menu.title=Opciones de FarPlaneTwo
+
+fp2.config.menu.renderDistance.category=Distancia de renderizado
+fp2.config.menu.maxLevels=Niveles LoD
+fp2.config.menu.maxLevels.tooltip=Número de niveles de detalle.\nEl primer nivel tiene un radio de §o<Distancia de corte>§r y se renderiza con calidad máxima. Cada nivel siguiente duplica el radio y reduce la calidad a la mitad.\nAumentar este valor en 1 duplica el radio renderizado por FP2.
+fp2.config.menu.limitMaxLevelsByVram=Limitar LoD por VRAM
+fp2.config.menu.limitMaxLevelsByVram.tooltip=Limita automáticamente §o<Niveles LoD>§r para que el uso estimado de VRAM de FP2 se mantenga en un presupuesto seguro (dejando margen para Minecraft, OptiFine y shaders).
+fp2.config.menu.cutoffDistance=Distancia de corte
+fp2.config.menu.cutoffDistance.valueFormat=%s bloques
+fp2.config.menu.cutoffDistance.tooltip=El radio (en bloques) del nivel de detalle máximo.\nSe duplica en cada nivel siguiente: 256 significa 256 bloques para el nivel máximo, 512 para el nivel 1/2, 1024 para el nivel 1/4, etc.
+fp2.config.menu.autoCutoffDistance=Corte automático
+fp2.config.menu.autoCutoffDistance.tooltip=Ajusta automáticamente §o<Distancia de corte>§r a 1.5x la distancia de renderizado vanilla cada vez que cambia.
+fp2.config.menu.netherMaxLevels=Niveles LoD en el Nether
+fp2.config.menu.netherMaxLevels.valueFormat=%s niveles
+fp2.config.menu.netherMaxLevels.tooltip=Número de niveles de detalle en dimensiones sin generador aproximado (p. ej., el Nether por defecto o dimensiones de mods).\nEstas dimensiones usan generación exacta (vanilla) para el terreno lejano, por lo que cada nivel adicional cuadruplica los chunks que deben generarse y guardarse.\nCuando §o<Generador aproximado del Nether>§r está activado en Calidad, el Nether vanilla ignora este límite y usa §o<Niveles LoD>§r (otras dimensiones de mods sin generador aproximado siguen usando este límite).\nLimitado por §o<Niveles LoD>§r.
+fp2.config.menu.clientSideCaching=Caché en cliente
+fp2.config.menu.clientSideCaching.tooltip=Guarda en caché los chunks recibidos de servidores sin FarPlaneTwo en §o.minecraft/fp2_server_data§r para que las zonas visitadas sigan visibles más allá del renderizado vanilla.\nSepara automáticamente los mundos detrás de proxies (BungeeCord/Velocity).\nNo tiene efecto en un jugador ni en servidores con FarPlaneTwo instalado.
+
+fp2.config.menu.labelEquivalentRenderDistance=Distancia de renderizado equivalente: %1$s bloques (%2$s chunks)
+fp2.config.menu.labelApproximatePerformance=Mejora de rendimiento estimada: %1$sx
+fp2.config.menu.labelApproximatePerformance.tooltip=Una estimación §omuy§r aproximada del rendimiento de FarPlaneTwo para el área configurada (en modo Voxel) comparada con el renderizado vanilla equivalente.\nEs un cálculo para el peor caso: un mundo SkyGrid con Cubic Chunks. En mundos reales la mejora casi seguro será mucho menor.
+fp2.config.menu.labelApproximateVRAM=Uso estimado de VRAM: %1$s
+fp2.config.menu.labelVramCapActive=§bLímite de VRAM activo: Niveles LoD limitados a %1$s (presupuesto %2$s de %3$s VRAM)
+fp2.config.menu.labelCutoffDistanceLessThanVanilla=§6Advertencia: ¡la distancia de corte debe ser al menos %1$sx la distancia vanilla! Tu distancia actual es de %2$s chunks (%3$s bloques), se recomiendan al menos %4$s bloques.
+fp2.config.menu.labelCutoffDistanceTooHigh=§6Advertencia: ¡la distancia de corte es muy alta! Considera reducirla y aumentar los niveles LoD.
+fp2.config.menu.labelCutoffDistanceTooSmall=§cCrítico: ¡la distancia de corte debe ser de al menos %1$s bloques!
+
+fp2.config.menu.performance=Rendimiento
+fp2.config.menu.performance.title=Opciones de rendimiento de FarPlaneTwo
+
+fp2.config.menu.performance.client.category=Cliente
+fp2.config.menu.performance.gpuFrustumCulling=Frustum culling en GPU
+fp2.config.menu.performance.gpuFrustumCulling.tooltip=Permite realizar el descartado por frustum en la GPU en lugar de la CPU.\nPuede aumentar considerablemente los FPS, especialmente en tarjetas gráficas potentes.
+fp2.config.menu.performance.maxBakesProcessedPerFrame=Máx. procesados/fotograma
+fp2.config.menu.performance.maxBakesProcessedPerFrame.tooltip=Limita el número máximo de tiles preparados que el cliente procesa por fotograma.\nAumentarlo acelera la carga de datos del servidor a costa de tirones. Reducirlo evita tirones, pero aumenta la latencia de actualización y el uso de memoria del cliente.
+fp2.config.menu.performance.parallelShaderCompile=Compilación paralela de shaders
+fp2.config.menu.performance.parallelShaderCompile.tooltip=Si el controlador gráfico lo admite, usa varios hilos para compilar shaders.\nPuede acelerar ligeramente el inicio y el cambio de paquetes de recursos a costa de un mayor uso temporal de RAM. Desactívalo si tienes poca RAM.
+fp2.config.menu.performance.renderQuads=Renderizar quads
+fp2.config.menu.performance.renderQuads.tooltip=Si es compatible, dibuja el terreno con cuadriláteros en lugar de triángulos.\nReduce ligeramente el uso de VRAM y puede mejorar un poco los FPS, aunque algunas GPU pueden rendir peor.
+
+fp2.config.menu.performance.threads.category=Multihilo
+fp2.config.menu.performance.trackingThreads=Hilos de seguimiento
+fp2.config.menu.performance.trackingThreads.tooltip=Número de hilos para seguir qué terreno es visible para los jugadores.\nSalvo en servidores con muchos jugadores, no necesita un valor alto.
+fp2.config.menu.performance.terrainThreads=Hilos de terreno
+fp2.config.menu.performance.terrainThreads.tooltip=Número de hilos para cargar, guardar, generar y simplificar el terreno.\nEstos hilos hacen la mayor parte del trabajo. Alrededor del 75%% de los núcleos de la CPU es un buen valor por defecto.
+fp2.config.menu.performance.bakeThreads=Hilos de renderizado
+fp2.config.menu.performance.bakeThreads.tooltip=Número de hilos en el cliente para preparar los datos del terreno antes de renderizarlos.
+
+fp2.config.menu.compatibility=Compatibilidad
+fp2.config.menu.compatibility.title=Opciones de compatibilidad de FarPlaneTwo
+
+fp2.config.menu.compatibility.client.category=Cliente
+fp2.config.menu.compatibility.reversedZ=Proyección Reversed-Z
+fp2.config.menu.compatibility.reversedZ.tooltip=Usa o no una matriz de proyección Reversed-Z en el cliente.\nEvita la mayor parte del Z-fighting (parpadeo) en terreno lejano, pero puede causar problemas con otros mods de renderizado.
+
+fp2.config.menu.compatibility.clientWorkarounds.category=Soluciones alternativas (cliente)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding=Alineación de vértices (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.title=Solución alternativa - Alineación de vértices (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.tooltip=Solución para un fallo del controlador oficial de AMD que causa un rendimiento pésimo cuando un atributo de vértice no está alineado a 4 bytes.
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking=MultiDraw defectuoso (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.title=Solución alternativa - MultiDraw defectuoso (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.tooltip=Solución para un fallo del controlador oficial de Intel que hace que los comandos MultiDraw fallen gravemente.\nEn concreto: parpadeos, geometría en posiciones incorrectas, corrupción de memoria, fallos del controlador, etc.
+
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO=§bAuto§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO.tooltip=Determina automáticamente si esta solución debe activarse según la información detectada de tu sistema.
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED=§aActivar§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED.tooltip=Fuerza la activación de esta solución aunque no sea necesaria.\nPuede reducir el rendimiento innecesariamente en sistemas no afectados.
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED=§cDesactivar§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED.tooltip=Fuerza la desactivación de esta solución incluso si es necesaria.\nPuede causar fallos inesperados en sistemas afectados.
+
+fp2.config.menu.debug=Depuración
+fp2.config.menu.debug.tooltip=Estas opciones están destinadas a depurar FarPlaneTwo.\n§c§l¡Todas las opciones de esta categoría no hacen nada sin el modo de depuración! Para activarlo, añade §c§o-Dfp2.debug=true §c§la los argumentos de la JVM. Si no sabes qué significa, déjala sin cambios.
+fp2.config.menu.debug.title=Opciones de depuración de FarPlaneTwo
+
+fp2.config.menu.debug.client.category=Cliente
+fp2.config.menu.debug.backfaceCulling=Descarte de caras traseras
+fp2.config.menu.debug.backfaceCulling.tooltip=Permite a la GPU descartar triángulos visibles solo desde atrás.
+fp2.config.menu.debug.vanillaTerrainRendering=Renderizado vanilla del terreno
+fp2.config.menu.debug.vanillaTerrainRendering.tooltip=Impide renderizar el terreno vanilla para mostrar solo el añadido por FP2.
+fp2.config.menu.debug.levelZeroRendering=Renderizado nivel 0
+fp2.config.menu.debug.levelZeroRendering.tooltip=Si se desactiva, FP2 no renderizará el terreno de máximo detalle.
+fp2.config.menu.debug.debugColors=Colores de depuración
+fp2.config.menu.debug.debugColors.title=Colores de depuración
+fp2.config.menu.debug.debugColors.tooltip=Colorea el terreno de FP2 de distintas formas para depuración.
+
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED=Desactivado
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED.tooltip=Colores de depuración desactivados; el terreno se renderiza con normalidad.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL=Nivel de tile
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL.tooltip=Colorea los tiles según su nivel de detalle.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION=Posición de tile
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION.tooltip=Colorea los tiles en tablero de ajedrez según su posición y nivel de detalle.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL=Normal
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL.tooltip=Colorea cada triángulo según su vector normal.
+
+fp2.config.menu.debug.server.category=Servidor
+fp2.config.menu.debug.exactGeneration=Generación exacta
+fp2.config.menu.debug.exactGeneration.tooltip=Permite a FP2 usar generación exacta donde ya existe terreno vanilla.\nAl desactivarla se fuerza el generador aproximado en todas partes y se detienen las actualizaciones. Si no hay generador aproximado, no cargará nada.
+fp2.config.menu.debug.levelZeroTracking=Seguimiento nivel 0
+fp2.config.menu.debug.levelZeroTracking.tooltip=Si se desactiva, FP2 no seguirá los tiles de máximo detalle.
+
+fp2.config.menu.quality=Calidad
+fp2.config.menu.quality.title=Opciones de calidad de FarPlaneTwo
+
+fp2.config.menu.quality.client.category=Cliente
+fp2.config.menu.quality.forceBlockyMesh=Forzar malla cúbica
+fp2.config.menu.quality.forceBlockyMesh.tooltip=Fuerza que el terreno de FP2 en todos los niveles se renderice como bloques cúbicos, ignorando la geometría inclinada.
+
+fp2.config.menu.quality.server.category=Servidor
+fp2.config.menu.quality.netherRoughGenerator=Generador aproximado del Nether
+fp2.config.menu.quality.netherRoughGenerator.tooltip=Activa la generación aproximada para el Nether vanilla, ignorando §o<Niveles LoD en el Nether>§r y usando §o<Niveles LoD>§r.\nNota: otras dimensiones de mods sin generador aproximado siguen usando §o<Niveles LoD en el Nether>§r.
+
+#
+# Depuración varia
+#
+
+fp2.debug.debugModeNotEnabled.client=¡El modo de depuración de FP2 no está activado en el servidor!
+fp2.debug.debugModeNotEnabled.server=¡El modo de depuración de FP2 no está activado en el cliente!

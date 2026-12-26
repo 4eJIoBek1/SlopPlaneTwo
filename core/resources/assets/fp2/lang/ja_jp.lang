@@ -1,0 +1,188 @@
+#PARSE_ESCAPES
+
+#
+# 数値フォーマット
+#
+
+fp2.util.numberFormat.bytes.0=%sB
+fp2.util.numberFormat.bytes.1=%sKiB
+fp2.util.numberFormat.bytes.2=%sMiB
+fp2.util.numberFormat.bytes.3=%sGiB
+fp2.util.numberFormat.bytes.4=%sTiB
+fp2.util.numberFormat.bytes.5=%sPiB
+fp2.util.numberFormat.bytes.6=%sEiB
+
+fp2.util.numberFormat.time.nanoseconds=%sns
+fp2.util.numberFormat.time.microseconds=%sμs
+fp2.util.numberFormat.time.milliseconds=%sms
+fp2.util.numberFormat.time.seconds=%s秒
+fp2.util.numberFormat.time.minutes=%s分
+fp2.util.numberFormat.time.hours=%s時間
+fp2.util.numberFormat.time.days=%s日
+
+#
+# GUI
+#
+
+fp2.gui.buttonFP2Options=FP2
+
+fp2.gui.ellipsis=...
+
+#
+# キー設定
+#
+
+key.categories.fp2.debug=FP2 デバッグ
+key.fp2.debug.reloadShaders=シェーダーを再読み込み
+key.fp2.debug.dropPieces=読み込み済みタイルをすべて破棄
+key.fp2.debug.toggleVanillaRender=バニラ地形描画を切り替え
+key.fp2.debug.rebuildUVs=遠景テクスチャ UV を再構築
+
+#
+# 設定項目
+#
+
+fp2.config.property.format=%s: %s
+
+fp2.config.boolean.true=§a有効§r
+fp2.config.boolean.false=§c無効§r
+
+fp2.config.enum.selected.true=%s §o(選択中)§r
+fp2.config.enum.selected.false=%s
+
+fp2.config.slider.format=%s
+
+fp2.config.old.tooltip=保存済みの値: %s
+fp2.config.default.tooltip=デフォルト値: %s
+fp2.config.server.tooltip=サーバーの値: %s
+fp2.config.range.tooltip=最小値: %1$s\n最大値: %2$s
+
+fp2.config.moreOptions.tooltip=右クリックで詳細オプション。
+fp2.config.moreOptions.resetOld=保存済みの値に戻す
+fp2.config.moreOptions.resetDefault=デフォルト値に戻す
+
+fp2.config.restartRequired.tooltip.WORLD=§cこの設定を変更するとワールドの再読み込みが必要です！
+fp2.config.restartRequired.tooltip.GAME=§cこの設定を変更するとゲームの再起動が必要です！
+fp2.config.restartRequired.dialog.title.WORLD=ワールドの再読み込みが必要
+fp2.config.restartRequired.dialog.message.WORLD=変更した設定を有効にするには、現在のワールドを再読み込みする必要があります。
+fp2.config.restartRequired.dialog.title.GAME=Minecraft の再起動が必要
+fp2.config.restartRequired.dialog.message.GAME=変更した設定を有効にするには、Minecraft を再起動する必要があります。
+fp2.config.restartRequired.dialog.confirm=了解
+
+fp2.config.menu.title=FarPlaneTwo 設定
+
+fp2.config.menu.renderDistance.category=描画距離
+fp2.config.menu.maxLevels=LoD レベル数
+fp2.config.menu.maxLevels.tooltip=使用する詳細レベルの数を設定します。\n最初のレベルは §o<カットオフ距離>§r の半径を持ち、最高画質で描画されます。以降のレベルごとに半径が 2 倍になり、画質が半分になります。\nこの値を 1 増やすと、FP2 の描画半径が 2 倍になります。
+fp2.config.menu.limitMaxLevelsByVram=VRAM で LoD レベルを制限
+fp2.config.menu.limitMaxLevelsByVram.tooltip=FP2 の推定 VRAM 使用量が安全な予算内に収まるよう、§o<LoD レベル数>§r を自動的に制限します（Minecraft・OptiFine・シェーダー用の余裕を確保します）。
+fp2.config.menu.cutoffDistance=カットオフ距離
+fp2.config.menu.cutoffDistance.valueFormat=%s ブロック
+fp2.config.menu.cutoffDistance.tooltip=最高詳細レベルの半径（ブロック単位）です。\n以降のレベルごとに 2 倍になります。例: 256 の場合、最高レベルは半径 256 ブロック、1/2 詳細レベルは 512 ブロック、1/4 詳細レベルは 1024 ブロックになります。
+fp2.config.menu.autoCutoffDistance=カットオフ距離を自動調整
+fp2.config.menu.autoCutoffDistance.tooltip=バニラの描画距離が変更されるたびに、§o<カットオフ距離>§r を自動的にバニラ描画距離の 1.5 倍に合わせます。
+fp2.config.menu.netherMaxLevels=ネザー LoD レベル数
+fp2.config.menu.netherMaxLevels.valueFormat=%s レベル
+fp2.config.menu.netherMaxLevels.tooltip=簡易生成器を持たないディメンション（デフォルトのネザーや MOD ディメンションなど）で使用する詳細レベルの数です。\nこれらのディメンションでは遠景にも通常のバニラ生成を使うため、1 レベル増やすごとに生成・保存されるチャンク数が 4 倍になります。\n「品質」で §o<ネザー簡易生成器>§r を有効にすると、バニラネザーはこの制限を無視して §o<LoD レベル数>§r を使用します（簡易生成器のない他の MOD ディメンションは引き続き制限されます）。\nこの値は §o<LoD レベル数>§r を超えません。
+fp2.config.menu.clientSideCaching=クライアント側キャッシュ
+fp2.config.menu.clientSideCaching.tooltip=FarPlaneTwo が未導入のサーバーから受け取ったチャンクを §o.minecraft/fp2_server_data§r に保存し、一度訪れた場所をバニラ描画距離の外でも表示します。\nプロキシサーバー（BungeeCord/Velocity）配下のワールドも自動的に分離します。\nシングルプレイヤーや FarPlaneTwo 導入済みサーバーでは効果がありません。
+
+fp2.config.menu.labelEquivalentRenderDistance=相当描画距離: %1$s ブロック (%2$s チャンク)
+fp2.config.menu.labelApproximatePerformance=推定パフォーマンス向上: %1$sx
+fp2.config.menu.labelApproximatePerformance.tooltip=現在の設定範囲を（ボクセルモードで）描画する際の FarPlaneTwo の性能を、同じ範囲のバニラ描画と比較した§o非常に§r大まかな推定値です。\nこれは Cubic Chunks を用いた SkyGrid ワールドを想定した最悪ケースの見積もりです。通常ワールドでは実際の向上幅はほぼ確実にこれより小さくなります。
+fp2.config.menu.labelApproximateVRAM=推定 VRAM 使用量: %1$s
+fp2.config.menu.labelVramCapActive=§bVRAM 制限中: LoD レベルは実質 %1$s に制限されています（予算 %2$s / %3$s VRAM）
+fp2.config.menu.labelCutoffDistanceLessThanVanilla=§6警告: カットオフ距離はバニラ描画距離の少なくとも %1$sx にしてください！現在の描画距離は %2$s チャンク（%3$s ブロック）なので、%4$s ブロック以上を推奨します。
+fp2.config.menu.labelCutoffDistanceTooHigh=§6警告: カットオフ距離が非常に大きいです！距離を下げて LoD レベル数を増やすことを検討してください。
+fp2.config.menu.labelCutoffDistanceTooSmall=§c重大: カットオフ距離は少なくとも %1$s ブロック以上にしてください！
+
+fp2.config.menu.performance=パフォーマンス
+fp2.config.menu.performance.title=FarPlaneTwo パフォーマンス設定
+
+fp2.config.menu.performance.client.category=クライアント
+fp2.config.menu.performance.gpuFrustumCulling=GPU フラスタムカリング
+fp2.config.menu.performance.gpuFrustumCulling.tooltip=フラスタムカリングを CPU ではなく GPU で実行します。\n特に高性能な GPU では FPS が大幅に向上することがあります。
+fp2.config.menu.performance.maxBakesProcessedPerFrame=1フレームの最大ベイク処理数
+fp2.config.menu.performance.maxBakesProcessedPerFrame.tooltip=クライアントが 1 フレームに処理するベイク済みタイル数の上限です。\n増やすとサーバーからの地形反映が速くなりますが、読み込み時にカクつきやすくなります。減らすとカクつきを抑えられますが、更新遅延とメモリ使用量が増えます。
+fp2.config.menu.performance.parallelShaderCompile=シェーダー並列コンパイル
+fp2.config.menu.performance.parallelShaderCompile.tooltip=ドライバが対応している場合、複数スレッドでシェーダーをコンパイルします。\n起動やリソースパック切り替えがわずかに速くなりますが、一時的に RAM 使用量が増えます。RAM が少ない場合は無効にしてください。
+fp2.config.menu.performance.renderQuads=クワッド描画
+fp2.config.menu.performance.renderQuads.tooltip=対応している場合、三角形ではなく四角形（クワッド）で地形を描画します。\nVRAM 使用量がわずかに減り FPS が少し上がる場合がありますが、GPU によっては逆に遅くなることがあります。
+
+fp2.config.menu.performance.threads.category=マルチスレッド
+fp2.config.menu.performance.trackingThreads=トラッキングスレッド数
+fp2.config.menu.performance.trackingThreads.tooltip=プレイヤーに見えている地形を追跡するスレッドの数です。\n多数のプレイヤーがいるサーバーでない限り、高く設定する必要はありません。
+fp2.config.menu.performance.terrainThreads=地形スレッド数
+fp2.config.menu.performance.terrainThreads.tooltip=地形の読み込み・保存・生成・簡略化を行うスレッドの数です。\nMOD の処理の大半を担います。CPU コア数より少し少ない値（約 75%%）が目安です。
+fp2.config.menu.performance.bakeThreads=レンダースレッド数
+fp2.config.menu.performance.bakeThreads.tooltip=クライアント側で地形データを描画用に準備するスレッドの数です。
+
+fp2.config.menu.compatibility=互換性
+fp2.config.menu.compatibility.title=FarPlaneTwo 互換性設定
+
+fp2.config.menu.compatibility.client.category=クライアント
+fp2.config.menu.compatibility.reversedZ=Reversed-Z 投影
+fp2.config.menu.compatibility.reversedZ.tooltip=クライアントで Reversed-Z 投影行列を使用するかどうか。\n有効にすると遠景の Z ファイティング（ちらつき）の大半を防げますが、他の描画系 MOD と競合する場合があります。
+
+fp2.config.menu.compatibility.clientWorkarounds.category=クライアント回避策
+fp2.config.menu.compatibility.workaroundAmdVertexPadding=頂点パディング (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.title=回避策 - 頂点パディング (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.tooltip=頂点属性が 4 バイト境界に揃っていない場合に著しい性能低下を引き起こす AMD 公式ドライバの不具合への回避策です。
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking=MultiDraw 不具合 (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.title=回避策 - MultiDraw 不具合 (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.tooltip=MultiDraw 描画コマンドが深刻に壊れている Intel 公式ドライバの不具合への回避策です。\n具体的には、ちらつき、描画位置のずれ、メモリ破損、ドライバのクラッシュなどが起こります。
+
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO=§b自動§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO.tooltip=検出されたシステム情報から、この回避策が必要かを自動的に判定します。
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED=§a有効§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED.tooltip=必要かどうかにかかわらず、この回避策を強制的に有効にします。\n不要な環境では性能を不必要に低下させる場合があります。
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED=§c無効§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED.tooltip=必要な場合でも、この回避策を強制的に無効にします。\n該当する環境で予期せぬ不具合を引き起こす可能性があります。
+
+fp2.config.menu.debug=デバッグ
+fp2.config.menu.debug.tooltip=FarPlaneTwo のデバッグ用オプションです。\n§c§lデバッグモードが無効な場合、このカテゴリの全オプションは何もしません！有効にするには JVM 起動引数に §c§o-Dfp2.debug=true §c§lを追加してください。意味が分からない場合は触らないでください。
+fp2.config.menu.debug.title=FarPlaneTwo デバッグ設定
+
+fp2.config.menu.debug.client.category=クライアント
+fp2.config.menu.debug.backfaceCulling=背面カリング
+fp2.config.menu.debug.backfaceCulling.tooltip=裏側からしか見えない三角形を GPU で破棄できるようにします。
+fp2.config.menu.debug.vanillaTerrainRendering=バニラ地形描画
+fp2.config.menu.debug.vanillaTerrainRendering.tooltip=バニラ地形の描画を無効化し、FP2 が追加する地形のみを表示します。
+fp2.config.menu.debug.levelZeroRendering=レベル 0 描画
+fp2.config.menu.debug.levelZeroRendering.tooltip=無効にすると、FP2 は最高詳細レベルの地形を描画しません。
+fp2.config.menu.debug.debugColors=デバッグカラー
+fp2.config.menu.debug.debugColors.title=デバッグカラー
+fp2.config.menu.debug.debugColors.tooltip=確認用に FP2 の地形を色分けして描画します。
+
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED=無効
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED.tooltip=デバッグカラーを無効にし、通常通り描画します。
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL=タイルレベル
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL.tooltip=詳細レベルごとにタイルを色分けします。
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION=タイル位置
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION.tooltip=位置と詳細レベルに応じてタイルを市松模様に色分けします。
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL=法線
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL.tooltip=各三角形を法線ベクトルに応じて色分けします。
+
+fp2.config.menu.debug.server.category=サーバー
+fp2.config.menu.debug.exactGeneration=精密生成
+fp2.config.menu.debug.exactGeneration.tooltip=バニラ地形がすでに存在する場所で FP2 が精密生成を行えるようにします。\n無効にすると常に簡易生成器が使われ、地形更新が停止します。簡易生成器がない場合は何も読み込まれません。
+fp2.config.menu.debug.levelZeroTracking=レベル 0 トラッキング
+fp2.config.menu.debug.levelZeroTracking.tooltip=無効にすると、FP2 は最高詳細レベルのタイルを追跡しません。
+
+fp2.config.menu.quality=品質
+fp2.config.menu.quality.title=FarPlaneTwo 描画品質設定
+
+fp2.config.menu.quality.client.category=クライアント
+fp2.config.menu.quality.forceBlockyMesh=ブロック状メッシュを強制
+fp2.config.menu.quality.forceBlockyMesh.tooltip=すべての詳細レベルで斜めの形状を無視し、FP2 の地形をブロック状のメッシュとして描画します。
+
+fp2.config.menu.quality.server.category=サーバー
+fp2.config.menu.quality.netherRoughGenerator=ネザー簡易生成器
+fp2.config.menu.quality.netherRoughGenerator.tooltip=バニラネザーで簡易地形生成を有効にし、§o<ネザー LoD レベル数>§r を無視して §o<LoD レベル数>§r を使用します。\n注意: 簡易生成器を持たない他の MOD ディメンションは影響を受けず、引き続き §o<ネザー LoD レベル数>§r を使用します。
+
+#
+# その他デバッグ
+#
+
+fp2.debug.debugModeNotEnabled.client=サーバー側で FP2 のデバッグモードが有効になっていません！
+fp2.debug.debugModeNotEnabled.server=クライアント側で FP2 のデバッグモードが有効になっていません！

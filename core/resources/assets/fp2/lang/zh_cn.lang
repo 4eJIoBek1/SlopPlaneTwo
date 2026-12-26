@@ -1,0 +1,188 @@
+#PARSE_ESCAPES
+
+#
+# 数字格式
+#
+
+fp2.util.numberFormat.bytes.0=%sB
+fp2.util.numberFormat.bytes.1=%sKiB
+fp2.util.numberFormat.bytes.2=%sMiB
+fp2.util.numberFormat.bytes.3=%sGiB
+fp2.util.numberFormat.bytes.4=%sTiB
+fp2.util.numberFormat.bytes.5=%sPiB
+fp2.util.numberFormat.bytes.6=%sEiB
+
+fp2.util.numberFormat.time.nanoseconds=%s纳秒
+fp2.util.numberFormat.time.microseconds=%s微秒
+fp2.util.numberFormat.time.milliseconds=%s毫秒
+fp2.util.numberFormat.time.seconds=%s秒
+fp2.util.numberFormat.time.minutes=%s分钟
+fp2.util.numberFormat.time.hours=%s小时
+fp2.util.numberFormat.time.days=%s天
+
+#
+# 界面
+#
+
+fp2.gui.buttonFP2Options=FP2
+
+fp2.gui.ellipsis=...
+
+#
+# 按键绑定
+#
+
+key.categories.fp2.debug=FP2 调试
+key.fp2.debug.reloadShaders=重新加载着色器
+key.fp2.debug.dropPieces=卸载所有已加载区块片
+key.fp2.debug.toggleVanillaRender=切换原版地形渲染
+key.fp2.debug.rebuildUVs=重建远处纹理 UV
+
+#
+# 配置选项
+#
+
+fp2.config.property.format=%s：%s
+
+fp2.config.boolean.true=§a已启用§r
+fp2.config.boolean.false=§c已禁用§r
+
+fp2.config.enum.selected.true=%s §o（已选择）§r
+fp2.config.enum.selected.false=%s
+
+fp2.config.slider.format=%s
+
+fp2.config.old.tooltip=已保存的值：%s
+fp2.config.default.tooltip=默认值：%s
+fp2.config.server.tooltip=服务器值：%s
+fp2.config.range.tooltip=最小值：%1$s\n最大值：%2$s
+
+fp2.config.moreOptions.tooltip=右键点击查看更多选项。
+fp2.config.moreOptions.resetOld=重置为已保存的值
+fp2.config.moreOptions.resetDefault=重置为默认值
+
+fp2.config.restartRequired.tooltip.WORLD=§c更改此选项需要重新加载世界才能生效！
+fp2.config.restartRequired.tooltip.GAME=§c更改此选项需要重启游戏才能生效！
+fp2.config.restartRequired.dialog.title.WORLD=需要重新加载世界
+fp2.config.restartRequired.dialog.message.WORLD=一项或多项更改的设置需要重新加载当前世界才能生效。
+fp2.config.restartRequired.dialog.title.GAME=需要重启 Minecraft
+fp2.config.restartRequired.dialog.message.GAME=一项或多项更改的设置需要重启 Minecraft 才能生效。
+fp2.config.restartRequired.dialog.confirm=我明白了
+
+fp2.config.menu.title=FarPlaneTwo 选项
+
+fp2.config.menu.renderDistance.category=渲染距离
+fp2.config.menu.maxLevels=LoD 层级数
+fp2.config.menu.maxLevels.tooltip=要使用的细节层级数量。\n第一层级的半径为§o<切换距离>§r，以最高视觉质量渲染。之后每一层级的半径翻倍，质量减半。\n此值每增加 1，FP2 的渲染半径就会翻倍。
+fp2.config.menu.limitMaxLevelsByVram=按显存限制 LoD 层级
+fp2.config.menu.limitMaxLevelsByVram.tooltip=自动限制§o<LoD 层级数>§r，使 FP2 估算的显存占用保持在安全范围内（为 Minecraft、OptiFine 和光影预留空间）。
+fp2.config.menu.cutoffDistance=切换距离
+fp2.config.menu.cutoffDistance.valueFormat=%s 格
+fp2.config.menu.cutoffDistance.tooltip=最高细节层级的半径（单位：格）。\n之后每一层级此值都会翻倍：256 表示最高层级半径为 256 格，1/2 细节层级为 512 格，1/4 细节层级为 1024 格，以此类推。
+fp2.config.menu.autoCutoffDistance=自动切换距离
+fp2.config.menu.autoCutoffDistance.tooltip=每当原版渲染距离改变时，自动将§o<切换距离>§r设为原版渲染距离的 1.5 倍。
+fp2.config.menu.netherMaxLevels=下界 LoD 层级数
+fp2.config.menu.netherMaxLevels.valueFormat=%s 层
+fp2.config.menu.netherMaxLevels.tooltip=在没有粗略生成器的维度（例如默认下界或模组维度）中使用的细节层级数量。\n这些维度对远处地形使用精确（原版）生成，因此每增加一层，需要生成并保存的区块数量就会变为四倍。\n在“画质”中启用§o<下界粗略生成器>§r后，原版下界会忽略此限制并改用§o<LoD 层级数>§r（其他没有粗略生成器的模组维度仍受此限制）。\n此值不超过§o<LoD 层级数>§r。
+fp2.config.menu.clientSideCaching=客户端缓存
+fp2.config.menu.clientSideCaching.tooltip=将从无 FarPlaneTwo 的服务器接收到的区块缓存到 §o.minecraft/fp2_server_data§r 中，使已访问的区域在原版渲染距离之外依然可见。\n自动区分代理服务器（BungeeCord/Velocity）后的不同世界。\n在单人游戏或已安装 FarPlaneTwo 的服务器上无效。
+
+fp2.config.menu.labelEquivalentRenderDistance=等效渲染距离：%1$s 格（%2$s 个区块）
+fp2.config.menu.labelApproximatePerformance=预计性能提升：%1$sx
+fp2.config.menu.labelApproximatePerformance.tooltip=这是 FarPlaneTwo 在当前配置区域（体素模式下）与原版渲染相同区域相比的§o非常§r粗略的性能估算。\n该估算基于最坏情况：使用 Cubic Chunks 的 SkyGrid 世界。实际游戏中的提升几乎肯定会明显低于此值。
+fp2.config.menu.labelApproximateVRAM=预计显存占用：%1$s
+fp2.config.menu.labelVramCapActive=§b显存上限已生效：LoD 层级实际限制为 %1$s（预算 %2$s / %3$s 显存）
+fp2.config.menu.labelCutoffDistanceLessThanVanilla=§6警告：切换距离应至少为原版渲染距离的 %1$sx！你当前的渲染距离为 %2$s 个区块（%3$s 格），建议切换距离至少为 %4$s 格。
+fp2.config.menu.labelCutoffDistanceTooHigh=§6警告：切换距离过高！建议降低它并改为增加 LoD 层级数。
+fp2.config.menu.labelCutoffDistanceTooSmall=§c严重：切换距离应至少为 %1$s 格！
+
+fp2.config.menu.performance=性能
+fp2.config.menu.performance.title=FarPlaneTwo 性能选项
+
+fp2.config.menu.performance.client.category=客户端
+fp2.config.menu.performance.gpuFrustumCulling=GPU 视锥剔除
+fp2.config.menu.performance.gpuFrustumCulling.tooltip=允许在 GPU 而非 CPU 上执行视锥剔除。\n可显著提高帧率，尤其在高性能显卡上。
+fp2.config.menu.performance.maxBakesProcessedPerFrame=每帧最大烘焙处理数
+fp2.config.menu.performance.maxBakesProcessedPerFrame.tooltip=限制客户端每帧最多处理的已烘焙瓦片数量。\n调高可加快处理服务器地形数据的速度，但加载时可能更卡顿。调低可减少卡顿，但会增加瓦片更新延迟和客户端内存占用。
+fp2.config.menu.performance.parallelShaderCompile=并行着色器编译
+fp2.config.menu.performance.parallelShaderCompile.tooltip=若显卡驱动支持，使用多线程编译着色器。\n可略微加快游戏启动和切换资源包的速度，但编译期间会暂时增加内存占用。内存不足时请禁用。
+fp2.config.menu.performance.renderQuads=渲染四边形
+fp2.config.menu.performance.renderQuads.tooltip=若支持，使用四边形而非三角形绘制地形。\n可略微降低显存占用并可能小幅提升帧率，但部分显卡在此选项下表现可能更差。
+
+fp2.config.menu.performance.threads.category=多线程
+fp2.config.menu.performance.trackingThreads=追踪线程数
+fp2.config.menu.performance.trackingThreads.tooltip=用于追踪哪些地形对玩家可见的线程数量。\n除非是人数众多的服务器，否则无需设置太高。
+fp2.config.menu.performance.terrainThreads=地形线程数
+fp2.config.menu.performance.terrainThreads.tooltip=用于加载、保存、生成和简化地形的线程数量。\n这些线程承担了模组的大部分工作。建议略低于 CPU 核心数——约 75%% 是较为合理的默认值。
+fp2.config.menu.performance.bakeThreads=渲染线程数
+fp2.config.menu.performance.bakeThreads.tooltip=客户端用于准备地形渲染数据的线程数量。
+
+fp2.config.menu.compatibility=兼容性
+fp2.config.menu.compatibility.title=FarPlaneTwo 兼容性选项
+
+fp2.config.menu.compatibility.client.category=客户端
+fp2.config.menu.compatibility.reversedZ=反向 Z 投影
+fp2.config.menu.compatibility.reversedZ.tooltip=是否在客户端使用反向 Z（Reversed-Z）投影矩阵。\n启用可消除远处地形的大部分 Z 冲突（闪烁），但可能与其他修改渲染的模组产生冲突。
+
+fp2.config.menu.compatibility.clientWorkarounds.category=客户端规避方案
+fp2.config.menu.compatibility.workaroundAmdVertexPadding=顶点对齐填充（AMD）
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.title=规避方案 - 顶点对齐填充（AMD）
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.tooltip=规避 AMD 官方显卡驱动的一个问题：当顶点属性未按 4 字节边界对齐时，性能会急剧下降。
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking=MultiDraw 故障（Intel）
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.title=规避方案 - MultiDraw 故障（Intel）
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.tooltip=规避 Intel 官方显卡驱动的一个问题：MultiDraw 绘制命令存在严重缺陷。\n具体表现为：画面闪烁、渲染位置错乱、内存损坏、驱动崩溃等。
+
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO=§b自动§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO.tooltip=根据检测到的系统信息自动决定是否启用此规避方案。
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED=§a启用§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED.tooltip=强制启用此规避方案，无论是否需要。\n在不需要的系统上可能会不必要地降低性能。
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED=§c禁用§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED.tooltip=强制禁用此规避方案，即使需要。\n在受影响的系统上可能导致意外错误。
+
+fp2.config.menu.debug=调试
+fp2.config.menu.debug.tooltip=这些选项用于调试 FarPlaneTwo。\n§c§l未启用调试模式时，此分类中的所有选项都不会生效！要启用调试模式，请在 JVM 启动参数中添加 §c§o-Dfp2.debug=true§c§l。如果你不知道这是什么意思，请保持默认。
+fp2.config.menu.debug.title=FarPlaneTwo 调试选项
+
+fp2.config.menu.debug.client.category=客户端
+fp2.config.menu.debug.backfaceCulling=背面剔除
+fp2.config.menu.debug.backfaceCulling.tooltip=允许 GPU 剔除仅从背面可见的三角形。
+fp2.config.menu.debug.vanillaTerrainRendering=原版地形渲染
+fp2.config.menu.debug.vanillaTerrainRendering.tooltip=禁用原版地形渲染，以便仅显示由 FP2 添加的地形。
+fp2.config.menu.debug.levelZeroRendering=0 级渲染
+fp2.config.menu.debug.levelZeroRendering.tooltip=禁用后，FP2 将不渲染最高细节层级的地形。
+fp2.config.menu.debug.debugColors=调试着色
+fp2.config.menu.debug.debugColors.title=调试着色
+fp2.config.menu.debug.debugColors.tooltip=用不同颜色显示 FP2 地形以辅助调试。
+
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED=已禁用
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED.tooltip=禁用调试着色；正常渲染 FP2 地形。
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL=瓦片层级
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL.tooltip=根据细节层级为瓦片着色。
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION=瓦片位置
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION.tooltip=根据位置和细节层级以棋盘格模式为瓦片着色。
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL=法线
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL.tooltip=根据法线向量为每个三角形着色。
+
+fp2.config.menu.debug.server.category=服务端
+fp2.config.menu.debug.exactGeneration=精确生成
+fp2.config.menu.debug.exactGeneration.tooltip=允许 FP2 在原版地形已存在的位置执行精确生成。\n禁用后会强制处处使用粗略生成器并阻止地形更新。若无粗略生成器，将不会加载任何内容。
+fp2.config.menu.debug.levelZeroTracking=0 级追踪
+fp2.config.menu.debug.levelZeroTracking.tooltip=禁用后，FP2 将不追踪最高细节层级的地形瓦片。
+
+fp2.config.menu.quality=画质
+fp2.config.menu.quality.title=FarPlaneTwo 渲染画质选项
+
+fp2.config.menu.quality.client.category=客户端
+fp2.config.menu.quality.forceBlockyMesh=强制方块化网格
+fp2.config.menu.quality.forceBlockyMesh.tooltip=强制 FP2 所有细节层级的地形都以纯方块网格渲染，忽略所有倾斜或斜面几何体。
+
+fp2.config.menu.quality.server.category=服务端
+fp2.config.menu.quality.netherRoughGenerator=下界粗略生成器
+fp2.config.menu.quality.netherRoughGenerator.tooltip=为原版下界启用粗略地形生成，忽略§o<下界 LoD 层级数>§r并改用§o<LoD 层级数>§r。\n注意：其他没有粗略生成器的模组维度不受影响，仍使用§o<下界 LoD 层级数>§r。
+
+#
+# 其他调试信息
+#
+
+fp2.debug.debugModeNotEnabled.client=服务端未启用 FP2 调试模式！
+fp2.debug.debugModeNotEnabled.server=客户端未启用 FP2 调试模式！

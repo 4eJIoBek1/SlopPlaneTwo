@@ -1,0 +1,188 @@
+#PARSE_ESCAPES
+
+#
+# Getalformatering
+#
+
+fp2.util.numberFormat.bytes.0=%sB
+fp2.util.numberFormat.bytes.1=%sKiB
+fp2.util.numberFormat.bytes.2=%sMiB
+fp2.util.numberFormat.bytes.3=%sGiB
+fp2.util.numberFormat.bytes.4=%sTiB
+fp2.util.numberFormat.bytes.5=%sPiB
+fp2.util.numberFormat.bytes.6=%sEiB
+
+fp2.util.numberFormat.time.nanoseconds=%sns
+fp2.util.numberFormat.time.microseconds=%sμs
+fp2.util.numberFormat.time.milliseconds=%sms
+fp2.util.numberFormat.time.seconds=%ss
+fp2.util.numberFormat.time.minutes=%smin
+fp2.util.numberFormat.time.hours=%su
+fp2.util.numberFormat.time.days=%sd
+
+#
+# Koppelvlak
+#
+
+fp2.gui.buttonFP2Options=FP2
+
+fp2.gui.ellipsis=...
+
+#
+# Sneltoetsen
+#
+
+key.categories.fp2.debug=FP2 Ontfouting
+key.fp2.debug.reloadShaders=Herlaai shaders
+key.fp2.debug.dropPieces=Verwyder alle gelaaide teëls
+key.fp2.debug.toggleVanillaRender=Wissel vanilla-terreinweergave
+key.fp2.debug.rebuildUVs=Herbou UV's van verte-teksture
+
+#
+# Opstellingsopsies
+#
+
+fp2.config.property.format=%s: %s
+
+fp2.config.boolean.true=§aGeaktiveer§r
+fp2.config.boolean.false=§cGedeaktiveer§r
+
+fp2.config.enum.selected.true=%s §o(gekies)§r
+fp2.config.enum.selected.false=%s
+
+fp2.config.slider.format=%s
+
+fp2.config.old.tooltip=Gestoorde waarde: %s
+fp2.config.default.tooltip=Verstekwaarde: %s
+fp2.config.server.tooltip=Bedienerwaarde: %s
+fp2.config.range.tooltip=Minimum: %1$s\nMaksimum: %2$s
+
+fp2.config.moreOptions.tooltip=Regsklik vir meer opsies.
+fp2.config.moreOptions.resetOld=Herstel na gestoorde waarde
+fp2.config.moreOptions.resetDefault=Herstel na verstekwaarde
+
+fp2.config.restartRequired.tooltip.WORLD=§cVeranderinge aan hierdie opsie vereis dat die wêreld herlaai word!
+fp2.config.restartRequired.tooltip.GAME=§cVeranderinge aan hierdie opsie vereis dat die speletjie herbegin word!
+fp2.config.restartRequired.dialog.title.WORLD=Wêreldherlaaiing vereis
+fp2.config.restartRequired.dialog.message.WORLD=Een of meer veranderde instellings vereis dat die huidige wêreld herlaai word voordat dit in werking tree.
+fp2.config.restartRequired.dialog.title.GAME=Minecraft-herbegin vereis
+fp2.config.restartRequired.dialog.message.GAME=Een of meer veranderde instellings vereis dat Minecraft herbegin word voordat dit in werking tree.
+fp2.config.restartRequired.dialog.confirm=Ek verstaan
+
+fp2.config.menu.title=FarPlaneTwo-opsies
+
+fp2.config.menu.renderDistance.category=Sigsafstand
+fp2.config.menu.maxLevels=LoD-vlakke
+fp2.config.menu.maxLevels.tooltip=Die aantal detailvlakke om te gebruik.\nDie eerste vlak het 'n radius van §o<Afsnyafstand>§r en word teen maksimum kwaliteit vertoon. Elke volgende vlak verdubbel die radius en halveer die kwaliteit.\nOm hierdie waarde met 1 te verhoog, verdubbel die radius wat FP2 vertoon.
+fp2.config.menu.limitMaxLevelsByVram=Beperk LoD-vlakke volgens VRAM
+fp2.config.menu.limitMaxLevelsByVram.tooltip=Beperk §o<LoD-vlakke>§r outomaties sodat FP2 se beraamde VRAM-gebruik binne 'n veilige GPU-geheuebegroting bly (met spasie vir Minecraft, OptiFine en shaders).
+fp2.config.menu.cutoffDistance=Afsnyafstand
+fp2.config.menu.cutoffDistance.valueFormat=%s blokke
+fp2.config.menu.cutoffDistance.tooltip=Die radius (in blokke) van die hoogste detailvlak.\nHierdie waarde verdubbel vir elke volgende vlak: 256 beteken 'n radius van 256 blokke vir die hoogste vlak, 512 vir die 1/2-vlak, 1024 vir die 1/4-vlak, ens.
+fp2.config.menu.autoCutoffDistance=Outomatiese afsnyafstand
+fp2.config.menu.autoCutoffDistance.tooltip=Pas §o<Afsnyafstand>§r outomaties aan na 1.5x die vanilla-sigsafstand wanneer dit verander.
+fp2.config.menu.netherMaxLevels=Nether LoD-vlakke
+fp2.config.menu.netherMaxLevels.valueFormat=%s vlakke
+fp2.config.menu.netherMaxLevels.tooltip=Die aantal detailvlakke in dimensies sonder 'n rowwe generator (bv. die Nether by verstek, of mod-dimensies).\nDaardie dimensies gebruik eksakte (vanilla) generering vir ver terrein, so elke ekstra vlak vervierdubbel die aantal chunks wat gegenereer en gestoor moet word.\nWanneer §o<Nether rowwe generator>§r in Kwaliteit geaktiveer is, ignoreer die vanilla-Nether hierdie limiet en gebruik §o<LoD-vlakke>§r (ander mod-dimensies sonder 'n rowwe generator bly beperk).\nHierdie waarde word beperk deur §o<LoD-vlakke>§r.
+fp2.config.menu.clientSideCaching=Kliëntkant-kasgeheue
+fp2.config.menu.clientSideCaching.tooltip=Stoor chunks vanaf bedieners sonder FarPlaneTwo in §o.minecraft/fp2_server_data§r sodat besoekte gebiede buite die vanilla-sigsafstand sigbaar bly.\nSkei wêrelde agter instaanbedieners (BungeeCord/Velocity) outomaties.\nHet geen effek in enkelspeler of op bedieners met FarPlaneTwo geïnstalleer nie.
+
+fp2.config.menu.labelEquivalentRenderDistance=Ekwivalente sigsafstand: %1$s blokke (%2$s chunks)
+fp2.config.menu.labelApproximatePerformance=Beraamde werkverrigtingwins: %1$sx
+fp2.config.menu.labelApproximatePerformance.tooltip='n §oBaie§r rowwe skatting van FarPlaneTwo se werkverrigting vir die gekonfigureerde area (in Voxel-modus) vergeleke met vanilla-weergave.\nHierdie is 'n ergste-geval-skatting vir 'n SkyGrid-wêreld met Cubic Chunks. Werklike winste sal byna seker aansienlik kleiner wees.
+fp2.config.menu.labelApproximateVRAM=Beraamde VRAM-gebruik: %1$s
+fp2.config.menu.labelVramCapActive=§bVRAM-limiet aktief: LoD-vlakke beperk tot %1$s (begroting %2$s van %3$s GPU-VRAM)
+fp2.config.menu.labelCutoffDistanceLessThanVanilla=§6Waarskuwing: afsnyafstand behoort ten minste %1$sx die vanilla-sigsafstand te wees! Jou huidige sigsafstand is %2$s chunks (%3$s blokke), aanbevole minimum is %4$s blokke.
+fp2.config.menu.labelCutoffDistanceTooHigh=§6Waarskuwing: afsnyafstand is baie hoog! Oorweeg om dit te verlaag en eerder die LoD-vlakke te verhoog.
+fp2.config.menu.labelCutoffDistanceTooSmall=§cKritiek: afsnyafstand moet ten minste %1$s blokke wees!
+
+fp2.config.menu.performance=Werkverrigting
+fp2.config.menu.performance.title=FarPlaneTwo Werkverrigtingsopsies
+
+fp2.config.menu.performance.client.category=Kliënt
+fp2.config.menu.performance.gpuFrustumCulling=GPU-frustum-uitskakeling
+fp2.config.menu.performance.gpuFrustumCulling.tooltip=Laat frustum culling op die GPU in plaas van die SVE toe.\nDit kan FPS aansienlik verhoog, veral op kragtige grafiese kaarte.
+fp2.config.menu.performance.maxBakesProcessedPerFrame=Maks. teëls/raam
+fp2.config.menu.performance.maxBakesProcessedPerFrame.tooltip=Beperk die maksimum aantal voorbereide teëls wat die kliënt per raam verwerk.\nVerhoging versnel bedienerdata-verwerking maar kan hakkelings veroorsaak tydens laai. Verlaging verminder hakkelings maar verhoog vertraging en geheuegebruik.
+fp2.config.menu.performance.parallelShaderCompile=Parallelle shader-samestelling
+fp2.config.menu.performance.parallelShaderCompile.tooltip=Indien deur die grafiese drywer ondersteun, gebruik verskeie drade om shaders saam te stel.\nKan opstart en hulpbronpak-wisseling effens versnel, teen tydelik hoër RAM-gebruik. Deaktiveer as RAM beperk is.
+fp2.config.menu.performance.renderQuads=Teken vierhoeke (quads)
+fp2.config.menu.performance.renderQuads.tooltip=Indien ondersteun, teken terrein met vierhoeke in plaas van driehoeke.\nVerminder VRAM-gebruik effens en kan FPS bietjie verbeter, maar sommige GPU's kan stadiger wees.
+
+fp2.config.menu.performance.threads.category=Veeldradigheid
+fp2.config.menu.performance.trackingThreads=Naspoor-drade
+fp2.config.menu.performance.trackingThreads.tooltip=Die aantal drade om dop te hou watter terrein vir spelers sigbaar is.\nTensy dit 'n bediener met baie spelers is, hoef dit nie hoog gestel te word nie.
+fp2.config.menu.performance.terrainThreads=Terrein-drade
+fp2.config.menu.performance.terrainThreads.tooltip=Die aantal drade om terrein te laai, stoor, genereer en vereenvoudig.\nHierdie drade doen die meeste werk. Ongeveer 75%% van die SVE-kerns is 'n goeie verstekwaarde.
+fp2.config.menu.performance.bakeThreads=Weergawe-drade
+fp2.config.menu.performance.bakeThreads.tooltip=Die aantal drade op die kliënt om terreindata vir weergave voor te berei.
+
+fp2.config.menu.compatibility=Versoenbaarheid
+fp2.config.menu.compatibility.title=FarPlaneTwo Versoenbaarheidsopsies
+
+fp2.config.menu.compatibility.client.category=Kliënt
+fp2.config.menu.compatibility.reversedZ=Reversed-Z-projeksie
+fp2.config.menu.compatibility.reversedZ.tooltip=Of 'n Reversed-Z-projeksiematriks op die kliënt gebruik moet word.\nDit voorkom meeste Z-fighting (flikkering) van ver terrein, maar kan probleme veroorsaak met ander weergawemods.
+
+fp2.config.menu.compatibility.clientWorkarounds.category=Kliënt-omseilings
+fp2.config.menu.compatibility.workaroundAmdVertexPadding=Hoekpunt-opvulling (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.title=Omseiling - Hoekpunt-opvulling (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.tooltip='n Omseiling vir 'n AMD-drywerprobleem wat baie swak werkverrigting veroorsaak wanneer 'n hoekpunt-attribuut nie op 'n 4-greep-grens in lyn is nie.
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking=Gebreekte MultiDraw (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.title=Omseiling - Gebreekte MultiDraw (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.tooltip='n Omseiling vir 'n Intel-drywerprobleem waar MultiDraw-opdragte erg foutief is.\nMeer spesifiek: flikkering, verkeerde posisies, geheuekorrupsie, drywerfoute, ens.
+
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO=§bOuto§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO.tooltip=Bepaal outomaties of hierdie omseiling nodig is volgens jou bespeurde stelselinligting.
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED=§aAktiveer§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED.tooltip=Forseer hierdie omseiling aan, ongeag of dit nodig is.\nKan werkverrigting onnodig benadeel op stelsels waar dit nie nodig is nie.
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED=§cDeaktiveer§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED.tooltip=Forseer hierdie omseiling af, selfs al is dit nodig.\nKan onverwagte foute veroorsaak op geaffekteerde stelsels.
+
+fp2.config.menu.debug=Ontfouting
+fp2.config.menu.debug.tooltip=Hierdie opsies is bedoel vir ontfouting van FarPlaneTwo.\n§c§lAlle opsies in hierdie kategorie doen niks tensy ontfoutmodus geaktiveer is nie! Voeg §c§o-Dfp2.debug=true §c§lby jou JVM-argumente om dit te aktiveer. As jy nie weet wat dit beteken nie, los dit uit.
+fp2.config.menu.debug.title=FarPlaneTwo Ontfoutingsopsies
+
+fp2.config.menu.debug.client.category=Kliënt
+fp2.config.menu.debug.backfaceCulling=Agterkant-uitskakeling
+fp2.config.menu.debug.backfaceCulling.tooltip=Laat die GPU toe om driehoeke wat net van agter af sigbaar is weg te laat.
+fp2.config.menu.debug.vanillaTerrainRendering=Vanilla-terreinweergave
+fp2.config.menu.debug.vanillaTerrainRendering.tooltip=Verhoed dat vanilla-terrein geteken word sodat slegs FP2-terrein sigbaar is.
+fp2.config.menu.debug.levelZeroRendering=Vlak-0-weergave
+fp2.config.menu.debug.levelZeroRendering.tooltip=Indien gedeaktiveer, sal FP2 nie terrein op die hoogste detailvlak teken nie.
+fp2.config.menu.debug.debugColors=Ontfoutingskleure
+fp2.config.menu.debug.debugColors.title=Ontfoutingskleure
+fp2.config.menu.debug.debugColors.tooltip=Kleur FP2-terrein verskillend in vir diagnose.
+
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED=Gedeaktiveer
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED.tooltip=Ontfoutingskleure is gedeaktiveer; FP2-terrein word normaal vertoon.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL=Teëlvlak
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL.tooltip=Kleur teëls volgens hul detailvlak.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION=Teëlposisie
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION.tooltip=Kleur teëls in 'n skaakbordpatroon volgens posisie en detailvlak.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL=Normaal
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL.tooltip=Kleur individuele driehoeke volgens hul normaalvektor.
+
+fp2.config.menu.debug.server.category=Bediener
+fp2.config.menu.debug.exactGeneration=Eksakte generering
+fp2.config.menu.debug.exactGeneration.tooltip=Laat FP2 eksakte generering gebruik waar vanilla-terrein reeds bestaan.\nDeaktivering forseer die rowwe generator oral en stop opdaterings. Sonder 'n rowwe generator sal niks laai nie.
+fp2.config.menu.debug.levelZeroTracking=Vlak-0-nasporing
+fp2.config.menu.debug.levelZeroTracking.tooltip=Indien gedeaktiveer, sal FP2 nie teëls op die hoogste detailvlak naspoor nie.
+
+fp2.config.menu.quality=Kwaliteit
+fp2.config.menu.quality.title=FarPlaneTwo Kwaliteitsopsies
+
+fp2.config.menu.quality.client.category=Kliënt
+fp2.config.menu.quality.forceBlockyMesh=Forseer blokagtige maas
+fp2.config.menu.quality.forceBlockyMesh.tooltip=Forseer FP2-terrein op alle detailvlakke om as blokke geteken te word, sonder skuins geometrie.
+
+fp2.config.menu.quality.server.category=Bediener
+fp2.config.menu.quality.netherRoughGenerator=Nether rowwe generator
+fp2.config.menu.quality.netherRoughGenerator.tooltip=Aktiveer rowwe terreingenerering vir die vanilla-Nether, ignoreer §o<Nether LoD-vlakke>§r en gebruik §o<LoD-vlakke>§r.\nLet wel: ander mod-dimensies sonder 'n rowwe generator word nie geraak nie en gebruik steeds §o<Nether LoD-vlakke>§r.
+
+#
+# Ander ontfouting
+#
+
+fp2.debug.debugModeNotEnabled.client=FP2-ontfoutmodus is nie op die bediener geaktiveer nie!
+fp2.debug.debugModeNotEnabled.server=FP2-ontfoutmodus is nie op die kliënt geaktiveer nie!

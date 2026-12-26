@@ -1,0 +1,188 @@
+#PARSE_ESCAPES
+
+#
+# Định dạng số
+#
+
+fp2.util.numberFormat.bytes.0=%sB
+fp2.util.numberFormat.bytes.1=%sKiB
+fp2.util.numberFormat.bytes.2=%sMiB
+fp2.util.numberFormat.bytes.3=%sGiB
+fp2.util.numberFormat.bytes.4=%sTiB
+fp2.util.numberFormat.bytes.5=%sPiB
+fp2.util.numberFormat.bytes.6=%sEiB
+
+fp2.util.numberFormat.time.nanoseconds=%sns
+fp2.util.numberFormat.time.microseconds=%sμs
+fp2.util.numberFormat.time.milliseconds=%sms
+fp2.util.numberFormat.time.seconds=%ss
+fp2.util.numberFormat.time.minutes=%sphút
+fp2.util.numberFormat.time.hours=%sgiờ
+fp2.util.numberFormat.time.days=%sngày
+
+#
+# Giao diện
+#
+
+fp2.gui.buttonFP2Options=FP2
+
+fp2.gui.ellipsis=...
+
+#
+# Phím tắt
+#
+
+key.categories.fp2.debug=Gỡ lỗi FP2
+key.fp2.debug.reloadShaders=Tải lại shader
+key.fp2.debug.dropPieces=Xóa toàn bộ ô đã tải
+key.fp2.debug.toggleVanillaRender=Bật/tắt hiển thị địa hình vanilla
+key.fp2.debug.rebuildUVs=Tạo lại UV texture tầm xa
+
+#
+# Tùy chọn cấu hình
+#
+
+fp2.config.property.format=%s: %s
+
+fp2.config.boolean.true=§aBật§r
+fp2.config.boolean.false=§cTắt§r
+
+fp2.config.enum.selected.true=%s §o(đã chọn)§r
+fp2.config.enum.selected.false=%s
+
+fp2.config.slider.format=%s
+
+fp2.config.old.tooltip=Giá trị đã lưu: %s
+fp2.config.default.tooltip=Giá trị mặc định: %s
+fp2.config.server.tooltip=Giá trị máy chủ: %s
+fp2.config.range.tooltip=Tối thiểu: %1$s\nTối đa: %2$s
+
+fp2.config.moreOptions.tooltip=Nhấp chuột phải để xem thêm tùy chọn.
+fp2.config.moreOptions.resetOld=Đặt lại về giá trị đã lưu
+fp2.config.moreOptions.resetDefault=Đặt lại về mặc định
+
+fp2.config.restartRequired.tooltip.WORLD=§cThay đổi tùy chọn này cần tải lại thế giới để có hiệu lực!
+fp2.config.restartRequired.tooltip.GAME=§cThay đổi tùy chọn này cần khởi động lại trò chơi để có hiệu lực!
+fp2.config.restartRequired.dialog.title.WORLD=Cần tải lại thế giới
+fp2.config.restartRequired.dialog.message.WORLD=Một hoặc nhiều cài đặt đã thay đổi yêu cầu tải lại thế giới hiện tại để có hiệu lực.
+fp2.config.restartRequired.dialog.title.GAME=Cần khởi động lại Minecraft
+fp2.config.restartRequired.dialog.message.GAME=Một hoặc nhiều cài đặt đã thay đổi yêu cầu khởi động lại Minecraft để có hiệu lực.
+fp2.config.restartRequired.dialog.confirm=Tôi hiểu
+
+fp2.config.menu.title=Tùy chọn FarPlaneTwo
+
+fp2.config.menu.renderDistance.category=Tầm nhìn
+fp2.config.menu.maxLevels=Cấp độ LoD
+fp2.config.menu.maxLevels.tooltip=Số lượng cấp độ chi tiết.\nCấp độ đầu tiên có bán kính bằng §o<Khoảng cách cắt>§r và được hiển thị ở chất lượng tối đa. Mỗi cấp tiếp theo có bán kính gấp đôi và chất lượng giảm một nửa.\nTăng giá trị này thêm 1 sẽ nhân đôi bán kính hiển thị của FP2.
+fp2.config.menu.limitMaxLevelsByVram=Giới hạn LoD theo VRAM
+fp2.config.menu.limitMaxLevelsByVram.tooltip=Tự động giới hạn §o<Cấp độ LoD>§r để lượng VRAM ước tính của FP2 nằm trong mức an toàn (chừa chỗ cho Minecraft, OptiFine và shader).
+fp2.config.menu.cutoffDistance=Khoảng cách cắt
+fp2.config.menu.cutoffDistance.valueFormat=%s khối
+fp2.config.menu.cutoffDistance.tooltip=Bán kính (tính bằng khối) của cấp độ chi tiết cao nhất.\nGiá trị này được nhân đôi cho mỗi cấp tiếp theo: 256 nghĩa là bán kính 256 khối cho cấp cao nhất, 512 khối cho cấp 1/2, 1024 khối cho cấp 1/4, v.v.
+fp2.config.menu.autoCutoffDistance=Tự động khoảng cách cắt
+fp2.config.menu.autoCutoffDistance.tooltip=Tự động chỉnh §o<Khoảng cách cắt>§r bằng 1.5x tầm nhìn vanilla mỗi khi tầm nhìn thay đổi.
+fp2.config.menu.netherMaxLevels=Cấp độ LoD ở Nether
+fp2.config.menu.netherMaxLevels.valueFormat=%s cấp
+fp2.config.menu.netherMaxLevels.tooltip=Số cấp độ chi tiết trong các chiều không gian không có bộ tạo địa hình thô (ví dụ: Nether mặc định hoặc chiều mod).\nCác chiều này dùng tạo địa hình chính xác (vanilla) cho vùng xa, nên mỗi cấp thêm vào sẽ tăng gấp 4 lần số chunk cần tạo và lưu.\nKhi bật §o<Bộ tạo thô Nether>§r trong mục Chất lượng, Nether vanilla sẽ bỏ qua giới hạn này và dùng §o<Cấp độ LoD>§r (các chiều mod khác không có bộ tạo thô vẫn dùng giới hạn này).\nGiá trị này bị giới hạn bởi §o<Cấp độ LoD>§r.
+fp2.config.menu.clientSideCaching=Bộ nhớ đệm phía client
+fp2.config.menu.clientSideCaching.tooltip=Lưu tạm các chunk nhận từ máy chủ không cài FarPlaneTwo vào §o.minecraft/fp2_server_data§r để các khu vực đã đi qua vẫn hiển thị ngoài tầm nhìn vanilla.\nTự động tách biệt các thế giới phía sau proxy (BungeeCord/Velocity).\nKhông có tác dụng trong chơi đơn hoặc máy chủ đã cài FarPlaneTwo.
+
+fp2.config.menu.labelEquivalentRenderDistance=Tầm nhìn tương đương: %1$s khối (%2$s chunk)
+fp2.config.menu.labelApproximatePerformance=Mức tăng hiệu năng ước tính: %1$sx
+fp2.config.menu.labelApproximatePerformance.tooltip=Ước tính §orất§r sơ bộ về hiệu năng của FarPlaneTwo khi hiển thị khu vực hiện tại (chế độ Voxel) so với vanilla.\nĐây là kịch bản xấu nhất, giả định thế giới SkyGrid với Cubic Chunks. Trong thực tế, mức tăng hiệu năng gần như chắc chắn sẽ thấp hơn nhiều.
+fp2.config.menu.labelApproximateVRAM=VRAM ước tính: %1$s
+fp2.config.menu.labelVramCapActive=§bĐang giới hạn VRAM: Cấp độ LoD bị giới hạn còn %1$s (mức dùng %2$s trên %3$s VRAM)
+fp2.config.menu.labelCutoffDistanceLessThanVanilla=§6Cảnh báo: khoảng cách cắt nên ít nhất bằng %1$sx tầm nhìn vanilla! Tầm nhìn hiện tại là %2$s chunk (%3$s khối), khuyến nghị tối thiểu %4$s khối.
+fp2.config.menu.labelCutoffDistanceTooHigh=§6Cảnh báo: khoảng cách cắt quá cao! Nên giảm nó và tăng số cấp độ LoD.
+fp2.config.menu.labelCutoffDistanceTooSmall=§cNghiêm trọng: khoảng cách cắt phải ít nhất là %1$s khối!
+
+fp2.config.menu.performance=Hiệu năng
+fp2.config.menu.performance.title=Tùy chọn hiệu năng FarPlaneTwo
+
+fp2.config.menu.performance.client.category=Client
+fp2.config.menu.performance.gpuFrustumCulling=Loại bỏ vùng khuất bằng GPU
+fp2.config.menu.performance.gpuFrustumCulling.tooltip=Thực hiện frustum culling trên GPU thay vì CPU.\nCó thể tăng mạnh FPS, đặc biệt trên GPU mạnh.
+fp2.config.menu.performance.maxBakesProcessedPerFrame=Số tile xử lý tối đa/khung hình
+fp2.config.menu.performance.maxBakesProcessedPerFrame.tooltip=Giới hạn số lượng tile đã chuẩn bị tối đa được client xử lý mỗi khung hình.\nTăng sẽ giúp nạp dữ liệu từ máy chủ nhanh hơn nhưng dễ giật lag khi tải. Giảm sẽ mượt hơn nhưng tăng độ trễ cập nhật và dùng thêm RAM client.
+fp2.config.menu.performance.parallelShaderCompile=Biên dịch shader song song
+fp2.config.menu.performance.parallelShaderCompile.tooltip=Nếu driver đồ họa hỗ trợ, dùng nhiều luồng để biên dịch shader.\nGiúp khởi động và đổi resource pack nhanh hơn một chút nhưng tạm thời tốn thêm RAM. Hãy tắt nếu thiếu RAM.
+fp2.config.menu.performance.renderQuads=Vẽ bằng hình tứ giác
+fp2.config.menu.performance.renderQuads.tooltip=Nếu hỗ trợ, vẽ địa hình bằng tứ giác (quad) thay vì tam giác.\nGiảm nhẹ VRAM và có thể tăng nhẹ FPS, tuy nhiên một số GPU có thể chạy chậm hơn.
+
+fp2.config.menu.performance.threads.category=Đa luồng
+fp2.config.menu.performance.trackingThreads=Luồng theo dõi
+fp2.config.menu.performance.trackingThreads.tooltip=Số luồng theo dõi phần địa hình nào đang hiển thị với người chơi.\nTrừ khi chạy máy chủ đông người, không cần đặt quá cao.
+fp2.config.menu.performance.terrainThreads=Luồng địa hình
+fp2.config.menu.performance.terrainThreads.tooltip=Số luồng dùng để tải, lưu, tạo và đơn giản hóa địa hình.\nCác luồng này làm phần lớn công việc của mod. Khoảng 75%% số nhân CPU là mức mặc định hợp lý.
+fp2.config.menu.performance.bakeThreads=Luồng kết xuất
+fp2.config.menu.performance.bakeThreads.tooltip=Số luồng phía client dùng để chuẩn bị dữ liệu địa hình trước khi vẽ.
+
+fp2.config.menu.compatibility=Tương thích
+fp2.config.menu.compatibility.title=Tùy chọn tương thích FarPlaneTwo
+
+fp2.config.menu.compatibility.client.category=Client
+fp2.config.menu.compatibility.reversedZ=Phép chiếu Reversed-Z
+fp2.config.menu.compatibility.reversedZ.tooltip=Có sử dụng ma trận chiếu Reversed-Z trên client hay không.\nBật giúp loại bỏ hầu hết hiện tượng Z-fighting (nhấp nháy) ở địa hình xa, nhưng có thể gây lỗi với các mod đồ họa khác.
+
+fp2.config.menu.compatibility.clientWorkarounds.category=Cách khắc phục (client)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding=Đệm đỉnh (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.title=Khắc phục - Đệm đỉnh (AMD)
+fp2.config.menu.compatibility.workaroundAmdVertexPadding.tooltip=Khắc phục lỗi driver chính thức của AMD gây tụt hiệu năng nghiêm trọng khi thuộc tính đỉnh không căn chỉnh theo biên 4 byte.
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking=Lỗi MultiDraw (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.title=Khắc phục - Lỗi MultiDraw (Intel)
+fp2.config.menu.compatibility.workaroundIntelMultidrawNotWorking.tooltip=Khắc phục lỗi driver chính thức của Intel khiến lệnh vẽ MultiDraw hoạt động rất sai lệch.\nCụ thể: nhấp nháy, hiển thị sai vị trí, lỗi bộ nhớ, sập driver, v.v.
+
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO=§bTự động§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#AUTO.tooltip=Tự động quyết định có cần bật cách khắc phục này dựa trên thông tin hệ thống của bạn.
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED=§aBật§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#ENABLED.tooltip=Bắt buộc bật cách khắc phục này bất kể có cần hay không.\nCó thể làm giảm hiệu năng không cần thiết trên hệ thống không bị lỗi.
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED=§cTắt§r
+net.daporkchop.fp2.core.config.FP2Config$Compatibility$WorkaroundState#DISABLED.tooltip=Bắt buộc tắt cách khắc phục này ngay cả khi cần thiết.\nCó thể gây lỗi ngoài ý muốn trên các hệ thống bị ảnh hưởng.
+
+fp2.config.menu.debug=Gỡ lỗi
+fp2.config.menu.debug.tooltip=Các tùy chọn này dùng để gỡ lỗi FarPlaneTwo.\n§c§lTất cả tùy chọn trong mục này không có tác dụng trừ khi bật chế độ gỡ lỗi! Để bật, hãy thêm §c§o-Dfp2.debug=true §c§lvào tham số khởi chạy JVM. Nếu bạn không hiểu điều này, hãy giữ nguyên mặc định.
+fp2.config.menu.debug.title=Tùy chọn gỡ lỗi FarPlaneTwo
+
+fp2.config.menu.debug.client.category=Client
+fp2.config.menu.debug.backfaceCulling=Loại bỏ mặt sau
+fp2.config.menu.debug.backfaceCulling.tooltip=Cho phép GPU bỏ qua các tam giác chỉ nhìn thấy từ phía sau.
+fp2.config.menu.debug.vanillaTerrainRendering=Hiển thị địa hình vanilla
+fp2.config.menu.debug.vanillaTerrainRendering.tooltip=Ẩn địa hình vanilla để chỉ thấy phần địa hình do FP2 thêm vào.
+fp2.config.menu.debug.levelZeroRendering=Hiển thị cấp độ 0
+fp2.config.menu.debug.levelZeroRendering.tooltip=Nếu tắt, FP2 sẽ không vẽ địa hình ở cấp độ chi tiết cao nhất.
+fp2.config.menu.debug.debugColors=Màu gỡ lỗi
+fp2.config.menu.debug.debugColors.title=Màu gỡ lỗi
+fp2.config.menu.debug.debugColors.tooltip=Tô màu địa hình FP2 theo các chế độ chẩn đoán khác nhau.
+
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED=Tắt
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#DISABLED.tooltip=Tắt màu gỡ lỗi; địa hình FP2 hiển thị bình thường.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL=Cấp độ tile
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#LEVEL.tooltip=Tô màu các tile theo cấp độ chi tiết.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION=Vị trí tile
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#POSITION.tooltip=Tô màu các tile dạng bàn cờ theo vị trí và cấp độ chi tiết.
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL=Pháp tuyến
+net.daporkchop.fp2.core.config.FP2Config$Debug$DebugColorMode#NORMAL.tooltip=Tô màu từng tam giác theo vectơ pháp tuyến của nó.
+
+fp2.config.menu.debug.server.category=Máy chủ
+fp2.config.menu.debug.exactGeneration=Tạo chính xác
+fp2.config.menu.debug.exactGeneration.tooltip=Cho phép FP2 tạo chính xác ở những nơi địa hình vanilla đã tồn tại.\nNếu tắt sẽ buộc dùng bộ tạo thô ở mọi nơi và ngừng cập nhật địa hình. Nếu không có bộ tạo thô thì sẽ không tải được gì.
+fp2.config.menu.debug.levelZeroTracking=Theo dõi cấp độ 0
+fp2.config.menu.debug.levelZeroTracking.tooltip=Nếu tắt, FP2 sẽ không theo dõi các tile ở cấp độ chi tiết cao nhất.
+
+fp2.config.menu.quality=Chất lượng
+fp2.config.menu.quality.title=Tùy chọn chất lượng FarPlaneTwo
+
+fp2.config.menu.quality.client.category=Client
+fp2.config.menu.quality.forceBlockyMesh=Bắt buộc lưới khối vuông
+fp2.config.menu.quality.forceBlockyMesh.tooltip=Buộc địa hình FP2 ở mọi cấp độ chi tiết hiển thị dạng khối vuông, bỏ qua các mặt nghiêng.
+
+fp2.config.menu.quality.server.category=Máy chủ
+fp2.config.menu.quality.netherRoughGenerator=Bộ tạo thô Nether
+fp2.config.menu.quality.netherRoughGenerator.tooltip=Bật tạo địa hình thô cho Nether vanilla, bỏ qua §o<Cấp độ LoD ở Nether>§r và dùng §o<Cấp độ LoD>§r.\nLưu ý: các chiều mod khác không có bộ tạo thô không bị ảnh hưởng và vẫn dùng §o<Cấp độ LoD ở Nether>§r.
+
+#
+# Gỡ lỗi khác
+#
+
+fp2.debug.debugModeNotEnabled.client=Chế độ gỡ lỗi FP2 chưa được bật trên máy chủ!
+fp2.debug.debugModeNotEnabled.server=Chế độ gỡ lỗi FP2 chưa được bật trên client!
